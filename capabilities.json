@@ -1,0 +1,464 @@
+{
+    "dataRoles": [
+        {
+            "displayName": "Rows",
+            "displayNameKey": "Role_rows",
+            "name": "rows",
+            "kind": "Grouping"
+        },
+        {
+            "displayName": "Values",
+            "displayNameKey": "Role_values",
+            "name": "values",
+            "kind": "Measure"
+        },
+        {
+            "displayName": "Totals (whole data)",
+            "displayNameKey": "Role_totals",
+            "name": "totals",
+            "kind": "Measure",
+            "description": "Measures that give whole-data totals, for example CALCULATE([Amount], ALLSELECTED(Table)), in the same order as Values. The total row uses them instead of adding up the loaded rows.",
+            "descriptionKey": "Role_totals_description"
+        }
+    ],
+    "dataViewMappings": [
+        {
+            "table": {
+                "rows": {
+                    "select": [
+                        {
+                            "for": {
+                                "in": "rows"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "values"
+                            }
+                        },
+                        {
+                            "for": {
+                                "in": "totals"
+                            }
+                        }
+                    ],
+                    "dataReductionAlgorithm": {
+                        "window": {
+                            "count": 30000
+                        }
+                    }
+                }
+            }
+        }
+    ],
+    "sorting": {
+        "default": {},
+        "custom": {}
+    },
+    "supportsKeyboardFocus": true,
+    "supportsMultiVisualSelection": true,
+    "supportsSynchronizingFilterState": true,
+    "privileges": [
+        {
+            "name": "ExportContent",
+            "essential": false
+        },
+        {
+            "name": "LocalStorage",
+            "essential": false
+        }
+    ],
+    "objects": {
+        "general": {
+            "properties": {
+                "filter": {
+                    "type": {
+                        "filter": true
+                    }
+                },
+                "selfFilter": {
+                    "type": {
+                        "filter": {
+                            "selfFilter": true
+                        }
+                    }
+                }
+            }
+        },
+        "mtState": {
+            "properties": {
+                "json": {
+                    "type": {
+                        "text": true
+                    },
+                    "filterState": true
+                }
+            }
+        },
+        "mtViews": {
+            "properties": {
+                "json": {
+                    "type": {
+                        "text": true
+                    }
+                }
+            }
+        },
+        "style": {
+            "displayName": "Style presets",
+            "displayNameKey": "Visual_style",
+            "properties": {
+                "preset": {
+                    "displayName": "Style",
+                    "displayNameKey": "Visual_style_preset",
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "default",
+                                "displayName": "Default",
+                                "displayNameKey": "Visual_style_preset_default"
+                            },
+                            {
+                                "value": "minimal",
+                                "displayName": "Minimal",
+                                "displayNameKey": "Visual_style_preset_minimal"
+                            },
+                            {
+                                "value": "alternating",
+                                "displayName": "Alternating rows",
+                                "displayNameKey": "Visual_style_preset_alternating"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "grid": {
+            "displayName": "Grid",
+            "displayNameKey": "Visual_grid",
+            "properties": {
+                "fontSize": {
+                    "displayName": "Text size",
+                    "displayNameKey": "Visual_grid_fontSize",
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "fontFamily": {
+                    "displayName": "Font",
+                    "displayNameKey": "Visual_grid_fontFamily",
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "segoe",
+                                "displayName": "Segoe UI",
+                                "displayNameKey": "Visual_grid_fontFamily_segoe"
+                            },
+                            {
+                                "value": "sarabun",
+                                "displayName": "Sarabun",
+                                "displayNameKey": "Visual_grid_fontFamily_sarabun"
+                            }
+                        ]
+                    }
+                },
+                "rowHeight": {
+                    "displayName": "Row height (px)",
+                    "displayNameKey": "Visual_grid_rowHeight",
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "gridLines": {
+                    "displayName": "Horizontal grid lines",
+                    "displayNameKey": "Visual_grid_gridLines",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "gridColor": {
+                    "displayName": "Grid line color",
+                    "displayNameKey": "Visual_grid_gridColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "header": {
+            "displayName": "Column headers",
+            "displayNameKey": "Visual_header",
+            "properties": {
+                "background": {
+                    "displayName": "Background",
+                    "displayNameKey": "Visual_header_background",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "fontColor": {
+                    "displayName": "Text color",
+                    "displayNameKey": "Visual_header_fontColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "bold": {
+                    "displayName": "Bold",
+                    "displayNameKey": "Visual_header_bold",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "light": {
+                    "displayName": "Light text",
+                    "displayNameKey": "Visual_header_light",
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
+        "rows": {
+            "displayName": "Values",
+            "displayNameKey": "Visual_rows",
+            "properties": {
+                "fontColor": {
+                    "displayName": "Text color",
+                    "displayNameKey": "Visual_rows_fontColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "zebra": {
+                    "displayName": "Alternate row color",
+                    "displayNameKey": "Visual_rows_zebra",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "zebraColor": {
+                    "displayName": "Alternate color",
+                    "displayNameKey": "Visual_rows_zebraColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "cfIcon": {
+                    "displayName": "Show conditional colors as dots",
+                    "displayNameKey": "Visual_rows_cfIcon",
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
+        "bars": {
+            "displayName": "Data bars",
+            "displayNameKey": "Visual_bars",
+            "properties": {
+                "show": {
+                    "displayName": "Show data bars",
+                    "displayNameKey": "Visual_bars_show",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "posColor": {
+                    "displayName": "Positive color",
+                    "displayNameKey": "Visual_bars_posColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "negColor": {
+                    "displayName": "Negative color",
+                    "displayNameKey": "Visual_bars_negColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "totals": {
+            "displayName": "Totals",
+            "displayNameKey": "Visual_totals",
+            "properties": {
+                "show": {
+                    "displayName": "Show total row",
+                    "displayNameKey": "Visual_totals_show",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "roll": {
+                    "displayName": "Roll up",
+                    "displayNameKey": "Visual_totals_roll",
+                    "type": {
+                        "enumeration": [
+                            {
+                                "value": "auto",
+                                "displayName": "Auto",
+                                "displayNameKey": "Visual_totals_roll_auto"
+                            },
+                            {
+                                "value": "sum",
+                                "displayName": "Sum",
+                                "displayNameKey": "Visual_totals_roll_sum"
+                            },
+                            {
+                                "value": "min",
+                                "displayName": "Min",
+                                "displayNameKey": "Visual_totals_roll_min"
+                            },
+                            {
+                                "value": "max",
+                                "displayName": "Max",
+                                "displayNameKey": "Visual_totals_roll_max"
+                            },
+                            {
+                                "value": "none",
+                                "displayName": "None",
+                                "displayNameKey": "Visual_totals_roll_none"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "toolbar": {
+            "displayName": "Toolbar",
+            "displayNameKey": "Visual_toolbar",
+            "properties": {
+                "show": {
+                    "displayName": "Show toolbar",
+                    "displayNameKey": "Visual_toolbar_show",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "exportButton": {
+                    "displayName": "Export CSV button",
+                    "displayNameKey": "Visual_toolbar_exportButton",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "colSearch": {
+                    "displayName": "Search box under each column",
+                    "displayNameKey": "Visual_toolbar_colSearch",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "requireFilter": {
+                    "displayName": "Show data only after a column filter",
+                    "displayNameKey": "Visual_toolbar_requireFilter",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "loadCap": {
+                    "displayName": "Max rows to load (0 = all)",
+                    "displayNameKey": "Visual_toolbar_loadCap",
+                    "type": {
+                        "numeric": true
+                    }
+                },
+                "lazy": {
+                    "displayName": "Load more rows when scrolling near the end",
+                    "displayNameKey": "Visual_toolbar_lazy",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "beyond": {
+                    "displayName": "Load past the Power BI 100 MB limit (the table keeps the rows, up to about 1 million, uses more memory)",
+                    "displayNameKey": "Visual_toolbar_beyond",
+                    "type": {
+                        "bool": true
+                    }
+                },
+                "clearFilters": {
+                    "displayName": "Clear all column filters",
+                    "displayNameKey": "Visual_toolbar_clearFilters",
+                    "type": {
+                        "bool": true
+                    }
+                }
+            }
+        },
+        "cf": {
+            "displayName": "Conditional formatting",
+            "displayNameKey": "Visual_cf",
+            "properties": {
+                "rules": {
+                    "displayName": "Color rules",
+                    "displayNameKey": "Visual_cf_rules",
+                    "type": {
+                        "text": true
+                    }
+                },
+                "backColor": {
+                    "displayName": "Background",
+                    "displayNameKey": "Visual_cf_backColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                },
+                "fontColor": {
+                    "displayName": "Font color",
+                    "displayNameKey": "Visual_cf_fontColor",
+                    "type": {
+                        "fill": {
+                            "solid": {
+                                "color": true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "tooltips": {
+        "supportedTypes": {
+            "default": true,
+            "canvas": true
+        },
+        "supportEnhancedTooltips": true
+    },
+    "supportsLandingPage": true,
+    "supportsEmptyDataView": true
+}

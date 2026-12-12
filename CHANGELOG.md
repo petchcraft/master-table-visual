@@ -1,0 +1,393 @@
+# Changelog
+
+Notable changes to the Master Table visual, newest first.
+
+## 0.9.20.77
+- Wide tables (more than 60 columns) draw only the columns on screen, plus frozen ones and a few either side; spacer cells stand in for the rest. Measured before: 300 columns took 70 ms per scroll step and 2,000 columns 3.9 s per sort
+- Total row and group headers with more than 1,000 text columns: the label no longer pushes the totals under the wrong columns (a cell spans at most 1,000 columns)
+
+## 0.9.20.76
+- The sort level number comes back on the button when the header has room for it (measured: name, wider padding and button), otherwise only the tooltip and the spoken label say it
+
+## 0.9.20.75
+- A sorted header now really gets its wider right padding (the class was set before the button joined the header, so it never applied): the name keeps clear of the chevron and arrow
+
+## 0.9.20.74
+- The sort level number left the header button (it widened the button over short names such as Qty); the tooltip and the spoken label say the level, for example sorted ascending (sort level 2 of 2)
+
+## 0.9.20.73
+- Header icons share one thin stroke (the funnel's); every column reserves room for the chevron plus the sort arrow, so a sorted short name no longer touches the button
+
+## 0.9.20.72
+- Header icons are one thin-line family like Excel: the chevron (or the funnel when filtered) always marks the menu, and a sorted column adds an arrow with a stem (with its level when sorting by several columns); the solid ▲ next to a thin chevron read like two sort directions
+
+## 0.9.20.71
+- Header menu button easier to see and tap: a drawn chevron about 8 px wide replaces the 4 px ▾ character, the sort arrow is larger, and an invisible tap area of about 24 px surrounds the icon (the column resize handle keeps its edge)
+
+## 0.9.20.70
+- Back to report layout is renamed Reset table (Thai: รีเซ็ตตาราง) with a tooltip that lists what it clears
+
+## 0.9.20.69
+- The Select all line's text button is named Invert selection (Thai: เลือกตรงข้าม); the earlier Thai name read like moving the ticks
+
+## 0.9.20.68
+- Tick menu like Excel: one search box; several values separated by , ; or pasted lines list and tick exactly those values (a value that itself holds a comma still searches as one); the separate paste box and its button row are gone
+- Clear filter from <column> is a menu item, shown only while that column filters
+- Invert selection moved onto the Select all line as a quiet text button; the footer keeps Cancel and OK only
+
+## 0.9.20.67
+- Same as 0.9.20.66 with the column drag setup restored (a comment had swallowed the rest of its line in 0.9.20.66, which was never released)
+
+## 0.9.20.66
+- One header button like Excel: the sort arrow (with its level) sits inside the menu button; funnel and arrow together when sorted and filtered; screen readers hear the sort direction
+- Clear filters (n) button in the toolbar while any of MT's own filters is on (boxes under the headers, ticks, color, table search); report and page filters stay
+- Dragging a column header no longer drops its name into a search box (seen on a phone): the drag carries a private type and text boxes refuse the drop
+- Shortcuts: at most 12; a full list refuses a new name with a message instead of silently replacing the oldest
+- Clear (x) button of search boxes drawn in the header icon tone on every device (Android drew it blue)
+- Tick list counts without the "+" mark; the note above the list says where the counts come from
+- Download message mentions the mobile app; the total row covers its bottom edge too (a phone showed a colored line under it)
+
+## 0.9.20.65
+- No thin colored line at the edges of total-row cells on a scaled page (Service fit to page): rows scrolling under the sticky total row no longer show through the cell seams
+
+## 0.9.20.64
+- Column search hints always fit their box: a narrow column shows a shorter example (or none) instead of a clipped one; the full syntax stays in the tooltip
+
+## 0.9.20.63
+- The funnel appears the moment text is typed in a column search box (it used to wait for the next full redraw)
+
+## 0.9.20.62
+- Status no longer stays on "asking the model to filter" when the model returns the same rows (for example a column search that matches nothing); found on Desktop with Import 10M and DirectQuery 100M
+
+## 0.9.20.61
+- Roll up per value column in Format > Totals (Auto, Sum, Min, Max, None) for group headers and the total row: a DAX measure the author knows is additive can show its sums; Auto keeps the old behavior
+
+## 0.9.20.60
+- Conditional colors stay readable on any theme: a painted cell gets black or white text, whichever reads on the fill; a text color too faint on the theme background is lifted toward the theme text
+- On a dark theme the palette fills are drawn as muted dark tints (same rule, no change in the report); swatches in the helper show what the cells will look like
+
+## 0.9.20.59
+- Color rule helper: six colors (red, orange, yellow, green, blue, gray) as soft fills for backgrounds and deep tones for text, all readable; Other color… with a color picker and a code box; colors already used come back as swatches. Saved rules keep their colors
+
+## 0.9.20.58
+- The row focus ring shows only after a key is pressed (a mouse click hides it) and uses the text color instead of blue; the column search box outline too. High Contrast keeps its ring
+
+## 0.9.20.57
+- A filtered column shows a thin funnel instead of the menu triangle (ticks, its search box, or filter by color); the tooltip and screen reader say it is filtered
+- Header icons (menu triangle, funnel, sort arrow) share one tone mixed from the theme text
+
+## 0.9.20.56
+- Light text per column in Format > Column headers: a light header (weight 500, paler) marks columns that were added, source columns stay bold
+
+## 0.9.20.55
+- Custom order in the column menu: put a text column's values in the order you want (Open, Waiting, Closed); it sorts in that order, as the next level when other columns are sorted, also orders groups, and is saved with the report and with shortcuts
+
+## 0.9.20.54
+- Font choice in the Grid card: Segoe UI (default, like Power BI) or Sarabun, embedded (SIL Open Font License 1.1) so Thai looks the same on every device; widths are measured again once the font has loaded
+- Marks that stay on screen use the table text color instead of blue: sort arrow, filtered column button, filter chips, column search boxes with text, the primary button in menus. Focus outlines, selected rows and drag guides stay blue
+
+## 0.9.20.53
+- One text size drives the whole table: the header menu button, sort arrow, column search boxes and header padding scale with it and stay centered; headers are measured bold so they are not cut off at large sizes
+- Toolbar text follows the text size within 11 to 15 px
+- The saved views button is renamed Shortcuts
+
+## 0.9.20.52
+- The "Total" label uses the header text color; total numbers stay bold black (author-set header colors keep the old look)
+
+## 0.9.20.51
+- Style presets cut to three: Default, Minimal (no row lines, airier rows), Alternating rows (faint banding); Bold header and Condensed retired, a saved retired key draws as Default
+- Header text uses the house header gray mixed from the theme text; header, total and frozen-column lines are mixed from the text and background colors, so they stay faint on dark themes
+
+## 0.9.20.50
+- Checkboxes follow the table text color (black by default) instead of the browser blue
+
+## 0.9.20.49
+- A dark preset header no longer darkens the search row and the total row; the total row is always bold and follows the header colors only when the author set them
+
+## 0.9.20.48
+- Style presets: a preset chosen in the Format pane beats the report theme colors
+
+## 0.9.20.47
+- Style presets card at the top of the Format pane (Default, Minimal, Bold header, Alternating rows, Condensed); a preset fills only what the author has not set
+
+## 0.9.20.46
+- Visual API 5.11.2 and powerbi-visuals-tools 7.2.2; npm audit reports no vulnerabilities
+
+## 0.9.20.45
+- Group by starts with every group collapsed (summary rows only); Expand all opens every level and the caret opens one group
+
+## 0.9.20.44
+- Applying a pasted list on a column with a million distinct values is about twice as fast again: case matching no longer lowercases the whole column when every pasted value matches exactly
+- Field well names (Rows, Values, Totals) and the color slices are English with translation keys, so they follow the Power BI language
+- True and false values follow the Power BI language instead of always showing Thai
+- Built-in fallback text is English (matches en-US), so any locale without a translation shows English
+- Source comments are English throughout, including the shared kit helpers
+
+## 0.9.20.43
+- Format pane switch Toolbar > Clear all column filters clears column searches, search box and color filter, then turns itself off
+- Diagnostic update line reports whether the host returned the self filter (sf=)
+- Display name Master Table, author Petch Craft, support link to the public support site
+
+## 0.9.20.42
+- Color filter and color sort re-evaluate when color rules change
+- Added filter and sort by color in the column menu and the color rules chips
+- Color pick (ColorPick) to filter or sort by cell or font color
+
+## 0.9.20.41
+- Web URL columns render as clickable links that do not select the row
+- Columns with the Web URL data category are flagged (url) so they can render as links
+
+## 0.9.20.39
+- Search status distinguishes not found from found in several columns
+- A page filter with no matching rows is still sent so other visuals go empty
+- chain.ts: guard against rows of different result sets being mixed when the whole data set is loaded in one go (keep / fix / host decision)
+- chain.ts: a set that differs from row 0 is treated as a new set, so a re-sorted set is never appended to the old one
+- chain.ts: "acc" mode for segments accumulated by the visual itself
+- segacc.ts: incremental accumulator for fetchMoreData(false), keeps its own copies of the rows
+- segacc.ts: equal strings are interned per column to cut memory, and interning stops past a distinct-value limit
+- selhost.ts: key lookup no longer computes the expensive selector, and the row index is built lazily
+- settings.ts: Format pane with grid, header, values, data bars, toolbar, totals and conditional formatting cards
+- settings.ts: conditional-format colors can be shown as a dot before the number
+- settings.ts: in-cell data bars for numeric columns (off by default)
+- settings.ts: option to require a column filter before any data is requested (very large data)
+- settings.ts: row cap for rows the visual requests by itself (default 300,000, 0 = Power BI limit)
+- settings.ts: load more rows when scrolling near the end, and an option to load past the 100 MB limit
+- settings.ts: fx button removed because the table mapping does not deliver per-row rule results
+- tableview.ts: table mapping data is converted to the categorical shape so applyCustomSort can sort the whole data
+- tableview.ts: single row-by-row pass, and only new rows are converted when the host appends segments
+- tableview.ts: diagnostic counters for per-cell objects sent by the host
+- tableview.ts: totals role columns are split from value columns
+- tableview.ts: totals are matched to value columns by name before falling back to position
+- tableview.ts: a visual-calculation total in the Values well is promoted to a total when its name and values qualify
+- jsonfilter.ts: page-wide filters and row clicks through applyJsonFilter
+- jsonfilter.ts: per-column search boxes sent as AdvancedFilter conditions when they match the table exactly
+- jsonfilter.ts: text search supports exact (=word) and prefix (word*) matching
+- jsonfilter.ts: a table with no matching rows now blanks the whole page instead of dropping the filter
+- jsonfilter.ts: the host's In rewrite of "=word" is recognized as our own filter and keeps the search box text
+- jsonfilter.ts: blank values are handled consistently with Power BI (blank compared as 0) by adding IsNotBlank
+- jsonfilter.ts: unticked values are sent as a NotIn exclusion set
+- jsonfilter.ts: date ranges are sent as local midnights in UTC and read back as dd/mm/yyyy ranges
+- jsonfilter.ts: big-data mode sends search boxes and tick filters to the model through general.selfFilter
+- jsonfilter.ts: ticked values missing from the loaded rows are sent as raw values of any type
+- jsonfilter.ts: whole-table search routed to a single text column when the data is incomplete
+- jsonfilter.ts: filter-before-show mode answers 0 rows until a filter exists
+- visual.less: column width drag handle, data bars, saved-view row, column drag, load more button, color rules panel, search row under headers
+- visual.less: Windows High Contrast and theme-aware secondary colors, keyboard focus border, thick border for color-rule cells
+- visual.less: Web URL data category and sort/filter by color styles
+
+## 0.9.20.38
+- Stale saved state is detected without a time window
+
+## 0.9.20.37
+- Bookmark views replace the visual's own selfFilter; bookmark state is no longer discarded as stale once the host returned the latest version
+
+## 0.9.20.35
+- First chunk size tracked separately from lazyN; search box focus and cursor survive a header rebuild
+
+## 0.9.20.34
+- The load cap is a hard maximum; chunks that would exceed it are not requested
+- Row cap is a hard maximum: the next chunk is requested only if the total stays within the cap
+
+## 0.9.20.30
+- Search input starting with :: is treated as a command, not a search term
+- Text search supports =term (whole value) and term* (starts with), which are far cheaper than Contains on DirectQuery
+
+## 0.9.20.29
+- Accumulated data is detected as changed when the row count grows
+
+## 0.9.20.28
+- Page-open time is split into code load and data wait
+- Status shows when the model is sorting all data
+
+## 0.9.20.26
+- Over the 100 MB cap, chunks are accumulated by the visual (SegAcc) and only values are kept
+
+## 0.9.20.25
+- Local storage typing fixed (remove returns void)
+
+## 0.9.20.24
+- Totals from visual calculations are tracked by name
+
+## 0.9.20.23
+- Restores issued by the visual bypass the stale-value guard
+
+## 0.9.20.22
+- Local storage key is built from the field set instead of instanceId
+
+## 0.9.20.21
+- Read mode on Service remembers table state, color rules and views in the viewer's browser
+
+## 0.9.20.19
+- Totals from visual calculations in the Values field (promoteTotals)
+
+## 0.9.20.18
+- Read-only mode on Service: column drag and color rules work but are not persisted
+- High contrast mode shows a border for conditional colors
+
+## 0.9.20.17
+- Totals are matched by name first
+- Export continues after loading finishes or the cap is reached
+- Sort retries every 3 s up to 9 times, then the status bar warns that the model has not sorted
+- Added Load all in the column menu; color names follow the Power BI language
+
+## 0.9.20.16
+- Waits for the host to confirm the sort and compares the order the host actually applied
+- Sort commands are resent when the host drops them while the page is opening
+
+## 0.9.20.15
+- Added the Totals field (whole-data totals from measures)
+- Grouping and CSV export load all data (up to the cap) first
+
+## 0.9.20.14
+- Load more rows when scrolling to the end
+- A new data set starts at the first chunk; resent start of the same set does not request more
+
+## 0.9.20.12
+- Added a click-based color rule helper; menu counts show + and the row basis when data is incomplete
+- Click-based helpers to build and edit color rules text
+
+## 0.9.20.10
+- Diagnostic log records whether the host sends whole-data totals
+
+## 0.9.20.9
+- Waits for the host echo of a sent filter before accepting its state
+
+## 0.9.20.8
+- Blank-value label follows the Power BI language
+- Blank label comes from the localization strings so searching "Blank" in the menu works
+- Filter menu pins the empty value at the top so it is always tickable
+
+## 0.9.20.7
+- Constant per-column colors are read from the current update
+
+## 0.9.20.5
+- Color rules are evaluated by the visual; constant-color slots per measure added to the Format pane
+- Load cap check counts the held set, not the raw chunk; column kind falls back to the type announced by Power BI
+- Stale host state right after a send is not treated as a user change
+- Column kind declared by Power BI is used when no non-empty value is available to infer the type
+- Color rules (Format > Conditional formatting > Color rules) are evaluated by the visual itself
+
+## 0.9.20.4
+- Added a user-configurable load cap (toolbar loadCap); diagnostic log for fx colors in table mapping
+
+## 0.9.20.2
+- The model's order is used when it already matches the sort arrow
+
+## 0.9.20.1
+- Table sort follows the sort order held by the host
+- Sort order held by the host is read from metadata.columns
+
+## 0.9.20.0
+- Switched to table mapping so the model can sort all data with applyCustomSort
+
+## 0.9.19.2
+- Added filter-before-display mode (blocking filter sent immediately)
+
+## 0.9.19.1
+- Whole-table search with incomplete data lets the model search the single matching text column
+
+## 0.9.19.0
+- Chain data is kept so columns can be redrawn after a drag without refetching
+- Added drag-to-reorder columns, remembered in the table state
+- Column order set by dragging is saved; applyOrder and moveKey added
+
+## 0.9.18.8
+- Page filters built from incomplete loaded rows are reported to the user
+
+## 0.9.18.7
+- A full date typed in a date column's search box matches that whole day and can be pushed to the model
+
+## 0.9.18.6
+- A late-returned older saved value no longer overwrites a view that was just saved
+- Hidden columns with active filters are reported on the filter chip
+
+## 0.9.18.5
+- Pasted list values match the real value regardless of case
+- Column menu keeps slicer-style include/exclude mode when data is incomplete
+- Tick filter gained an exclude mode (NOT_KEY) for incomplete data
+
+## 0.9.18.4
+- Added the cfIcon switch (conditional color as a dot)
+
+## 0.9.18.3
+- Added multiple saved views
+- Added the saved views panel
+- Named saved views stored inside the visual
+
+## 0.9.18.2
+- Added hide column
+- Hidden columns are saved with the view
+
+## 0.9.18.1
+- Added column resize handle with double-click to restore the auto width
+- Column widths set by dragging are saved with the view
+
+## 0.9.18.0
+- Data bars recompute their range when toggled or recolored
+- Data bars (barRange, barOf)
+
+## 0.9.17.10
+- CSV export notes when only the loaded rows are included
+- Total row label says when it covers only the loaded rows
+
+## 0.9.17.9
+- Status shows a waiting state while the model filter has not been returned
+
+## 0.9.17.8
+- Detects when the host drops the visual's selfFilter and sends it again
+
+## 0.9.17.7
+- Pasted values not found in the loaded rows are sent to the model filter
+
+## 0.9.17.5
+- Tick-list filters can be sent to the model filter
+
+## 0.9.17.4
+- Removed the segment-by-segment loading mode (::seg); reduced diagnostics to a single command
+
+## 0.9.17.2
+- Bookmark-restored page filters are sent to the model filter from the first chunk
+
+## 0.9.16.0
+- Search boxes under column headers; closing them clears their text
+- Per-column search boxes (cs)
+- Column kind detection is cached per values array to keep sorting fast at a million rows
+
+## 0.9.14.2
+- A late-returned old saved state is ignored instead of being restored
+
+## 0.9.14.1
+- Added the ::diag diagnostic event log
+
+## 0.9.14.0
+- Clearing a row selection keeps the page-wide filter that comes from column filters and search
+
+## 0.9.13.0
+- Row clicks, filters and search are sent to the whole page with applyJsonFilter (BasicFilter and TupleFilter) instead of selectionManager.select
+
+## 0.9.12.0
+- Removed supportsHighlight from capabilities so the visual is always filtered by other visuals
+- Distinct-value index and ranks are prepared during browser idle time after loading
+- Startup self-check compares the ASCII fast comparator with the Thai collator and disables it on any mismatch
+- Distinct index and sort are built in yielding chunks so idle work after load does not block the UI
+
+## 0.9.11.0
+- Frozen columns are limited to about half the visual width
+- Scrolling by a few rows slides the render window instead of rebuilding it
+- Distinct values are prepared per data set for the column menu
+- Invalid dates are treated as empty instead of rendering NaN/NaN/NaN
+- Per-column distinct data (index, ranks, menu values) is shared by sorting and the filter menu and built lazily
+- Column filters and grouping use the per-column distinct index instead of per-row keys
+- Page-wide filter push sends full-row ids of all passing rows up to a cap; sending fewer ids is not attempted
+
+## 0.9.10.0
+- Added data generation counter, row index and folded-text index; added debounced search for large tables
+- Updates with unchanged data no longer rebuild the table, close menus or reset scroll; sort, filters and grouping survive added or removed columns
+- sameValues added so an update carrying unchanged data can skip a full redraw
+- Shared Thai collator replaces per-call localeCompare for faster sorting
+- SearchIndex: a per-column folded-text index replaces the per-row scan for whole-table search
+- toCsvCapped stops early when the size cap is exceeded
+- Page-wide push limits per id mode (single-column vs multi-column)
+
+## 0.9.9.0
+- Column widths are re-measured on every new data set

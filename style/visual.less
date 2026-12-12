@@ -1,0 +1,171 @@
+@import "fonts.less";
+.mt { --mt-icon: color-mix(in srgb, var(--mt-fg, #252423) 55%, var(--mt-bg, #fff)); font-family: var(--mt-ff, "Segoe UI", Tahoma, sans-serif); font-size: var(--mt-fs, 12px); color: var(--mt-fg, #252423); background: var(--mt-bg, #fff); position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.mt input[type="checkbox"] { accent-color: var(--mt-fg, #252423); }   // ticks follow the table text color (black by default, light on dark themes) instead of the browser blue
+.mt .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 6px; border-bottom: 1px solid #edebe9; font-size: clamp(11px, var(--mt-fs, 12px), 15px); }   // controls follow the text size within 11 to 15 px, they are not data
+.mt .q { width: 180px; padding: 3px 6px; border: 1px solid #c8c6c4; border-radius: 3px; font: inherit; }
+.mt .st { color: #605e5c; }
+.mt .tg { color: #605e5c; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.mt .chip { border: 1px solid var(--mt-line, #e1dfdd); background: color-mix(in srgb, var(--mt-fg, #252423) 5%, var(--mt-bg, #fff)); color: var(--mt-fg, #252423); border-radius: 10px; padding: 1px 8px; font: inherit; cursor: pointer; }
+.mt .wrap { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.mt .empty { padding: 8px; color: #605e5c; }
+.mt table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.mt th { position: sticky; top: 0; z-index: 2; background: var(--mt-hbg, #fff); color: var(--mt-hfg, #252423); text-align: left; font-weight: var(--mt-hw, 600); border-bottom: 1px solid var(--mt-line, #e1dfdd); padding: 0 calc(12px + 2em) 0 6px; height: calc(var(--mt-rh, 26px) + 2px); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt th.n, .mt td.n { text-align: right; }
+.mt th.lt { font-weight: min(var(--mt-hw, 600), 500); color: color-mix(in srgb, var(--mt-hfg, #5f5b57) 85%, var(--mt-bg, #fff)); }   // light header: a column that was added (house rule: source columns bold 600 #5F5B57, added ones 500 about #767069)
+.mt th .hb { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--mt-icon); cursor: pointer; font-size: .9167em; line-height: 1.2; padding: .09em .36em; border-radius: 2px; display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; min-height: 1.3em; box-sizing: border-box; }   // scales with the text size (11 px at 12), centered in the header
+.mt th .hb:hover { background: color-mix(in srgb, var(--mt-fg, #252423) 8%, var(--mt-bg, #fff)); color: var(--mt-fg, #252423); }
+.mt th .hb svg { width: 1em; height: 1em; display: block; }
+.mt th .hb svg.chev { width: 1.1em; height: 1.1em; }
+.mt th .hb::before { content: ""; position: absolute; inset: -6px -3px -6px -7px; }   // invisible tap area of about 24 px around the small icon; the resize handle (z-index 3) still wins at the edge
+.mt th .hb.on { color: var(--mt-icon); }   // a filtered column: the funnel itself is the signal, same tone as the other header icons
+.mt th .rz { position: absolute; top: 0; bottom: 0; right: 0; width: 5px; cursor: col-resize; z-index: 3; touch-action: none; }   // column width drag handle (the menu button is inset 4px so they do not overlap)
+.mt th .rz:hover { box-shadow: inset -2px 0 0 #0078d4; }
+.mt td { padding: 0 6px; height: var(--mt-rh, 26px); box-sizing: border-box; border-bottom: 1px solid var(--mt-grid, #f3f2f1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--mt-bg, #fff); }
+.mt td.n { font-variant-numeric: tabular-nums; }
+.mt td.db { background-repeat: no-repeat; background-origin: content-box; background-size: 100% 62%; background-position: center; }   // data bar: height 62% of the row, centered; do not name the class bar (it collides with the toolbar .mt .bar, display flex, which would nest cells)
+.mt .fz { position: sticky; z-index: 1; }
+.mt th.fz { z-index: 3; }
+.mt .fzl { box-shadow: 1px 0 0 var(--mt-line, #e1dfdd); }
+.mt tr.pad td { padding: 0; border: 0; }
+/* Total row sticks to the bottom while scrolling, same color as the header */
+.mt tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--mt-fbg, var(--mt-hbg, #fff)); color: var(--mt-ffg, var(--mt-hfg, #252423)); font-weight: 600; border-top: 1px solid var(--mt-line, #e1dfdd); border-bottom: 0; }
+.mt tfoot td.fz { z-index: 3; }
+// Rows scroll under the sticky total row: on a scaled page (Service fit to page) cell edges fall on fractional pixels and the fill of the row behind shows as a thin line, so each total cell paints its own background 1px past both sides.
+.mt .ml .mo.all { display: flex; align-items: center; }
+.mt .ml .mo.all .swp { margin-left: auto; border: 0; background: transparent; color: var(--mt-icon, #8a8886); font: inherit; font-size: .9em; padding: 0 2px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }   // Swap ticks: a quiet text button at the end of the Select all line
+.mt .ml .mo.all .swp:hover { color: var(--mt-fg, #252423); }
+.mt tfoot td { box-shadow: 0 0 0 1px var(--mt-fbg, var(--mt-hbg, #fff)); }   // all four sides: a phone showed the line under the cells too
+.mt tfoot td.tl { color: var(--mt-flab, var(--mt-ffg, #252423)); }
+.mt tr.r { cursor: pointer; }
+.mt tr.z td { background: var(--mt-zb, #fff); } /* same specificity as tr.sel, placed first so the selected and hover colors win (otherwise a selected odd row would not turn blue) */
+.mt tr.r:not(.sel):hover td { background: #f3f2f1; }
+.mt tr.sel td { background: var(--mt-selbg, #deecf9); color: var(--mt-selfg, inherit); }
+.mt tr.dim td { color: #b3b0ad; }
+.mt .menu { position: absolute; z-index: 10; width: 270px; background: #fff; border: 1px solid #c8c6c4; box-shadow: 0 4px 12px rgba(0,0,0,.14); border-radius: 4px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.mt .vr { display: flex; align-items: center; }   // saved-view row (the name applies it, the x deletes it)
+.mt .vr .mi { flex: 1; }
+.mt .vx { border: 0; background: transparent; color: #8a8886; cursor: pointer; padding: 2px 6px; border-radius: 2px; }
+.mt .vx:hover { background: #edebe9; }
+.mt .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.mt .vmenu .mf .ms { flex: 1; min-width: 0; }
+.mt .mi { text-align: left; border: 0; background: transparent; padding: 4px 6px; font: inherit; cursor: pointer; border-radius: 3px; }
+.mt .mi:hover { background: #f3f2f1; }
+.mt .ms, .mt .paste { font: inherit; border: 1px solid #c8c6c4; border-radius: 3px; padding: 3px 6px; resize: vertical; }
+.mt .ml { max-height: 220px; overflow: auto; border: 1px solid #edebe9; border-radius: 3px; }
+.mt .mo { display: flex; align-items: center; gap: 6px; padding: 2px 6px; cursor: pointer; }
+.mt .mo .v { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt .mo .cnt { color: #8a8886; font-variant-numeric: tabular-nums; }
+.mt .mo.all { border-bottom: 1px solid #edebe9; font-weight: 600; }
+.mt .note { color: #605e5c; font-size: .9167em; }
+.mt .mr, .mt .mf { display: flex; gap: 4px; flex-wrap: wrap; }
+.mt .mf { justify-content: flex-end; border-top: 1px solid #edebe9; padding-top: 4px; }
+.mt .mb { font: inherit; border: 1px solid #c8c6c4; background: #fff; border-radius: 3px; padding: 2px 8px; cursor: pointer; }
+/* click-to-set color rules panel (openCf) */
+.mt .cfm .mh { font-weight: 600; padding: 2px 2px 4px; }
+.mt .cfm .cfl { display: flex; flex-direction: column; gap: 2px; max-height: 140px; overflow: auto; }
+.mt .cfm .cfr { display: flex; align-items: center; gap: 6px; }
+.mt .cfm .cft { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt .cfm .cfx { border: 0; background: transparent; cursor: pointer; padding: 0 4px; font: inherit; color: inherit; opacity: .7; }
+.mt .cfm .cfx:hover { opacity: 1; }
+.mt .cfm .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.18); flex: none; box-sizing: border-box; }
+.mt .cfm .cfs { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0; }
+.mt .cfm .swb { width: 22px; height: 22px; padding: 0; cursor: pointer; }
+.mt .cfm .swb:hover, .mt .cfm .swb:focus-visible { outline: 2px solid var(--mt-fg, #252423); outline-offset: 1px; }
+.mt .cfm .cfs { align-items: center; }
+.mt .cfm .cfo { padding: 1px 8px; }
+.mt .cfm .cfc { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+.mt .cfm .cfc[hidden] { display: none; }
+.mt .cfm .cfp { width: 30px; height: 24px; padding: 0; border: 1px solid var(--mt-line, #e1dfdd); border-radius: 3px; background: none; cursor: pointer; }
+.mt .cfm .cfh { width: 84px; font: inherit; padding: 2px 6px; border: 1px solid var(--mt-line, #e1dfdd); border-radius: 3px; background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); font-variant-numeric: tabular-nums; }
+.mt .cfm .cfq { font: inherit; padding: 3px 6px; border: 1px solid #c8c6c4; border-radius: 3px; width: 100%; box-sizing: border-box; background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); }
+.mt .cfm .cff { display: flex; align-items: center; gap: 6px; }
+.mt .cfm .mf { display: flex; justify-content: flex-end; gap: 6px; }
+.mt .mb.pri { background: var(--mt-fg, #252423); border-color: var(--mt-fg, #252423); color: var(--mt-bg, #fff); }
+.mt th .hb .srt { display: inline-flex; align-items: center; line-height: 1; color: inherit; margin-left: .05em; }   // sort arrow inside the one header button, beside the chevron or funnel (Excel style)
+.mt th.wide { padding-right: calc(12px + 2.9em); }   // chevron (or funnel) and arrow together need a wider button
+.mt th.wide.wlv { padding-right: calc(12px + 3.5em); }   // room for the sort level number too
+.mt th .hb .srt .lv { font-size: .8em; margin-left: .05em; }
+.mt .st.warn { color: #a4262c; font-weight: 600; }
+.mt tr.grp td { background: #faf9f8; font-weight: 600; border-bottom: 1px solid #edebe9; cursor: pointer; }
+.mt tr.grp.l1 td { background: #fdfcfb; }
+.mt tr.grp:not(.sel):hover td { background: #f3f2f1; }
+.mt tr.grp .car { display: inline-block; width: 14px; color: #605e5c; cursor: pointer; }
+.mt tr.grp .gn { color: #605e5c; font-weight: 400; }
+.mt tr.grp .cnt { color: #8a8886; font-weight: 400; }
+.mt tr.grp td.na { color: #a19f9d; font-weight: 400; }
+.mt .gbar { display: inline-flex; gap: 4px; align-items: center; }
+.mt .gl { color: #605e5c; }
+.mt tr.grp.sel td { background: var(--mt-selbg, #deecf9); color: var(--mt-selfg, inherit); }
+
+/* Windows High Contrast: every background is the system background color, all text and borders use the foreground color, and the selected row uses the system selection color; no color carries meaning on its own */
+.mt.hc, .mt.hc th, .mt.hc td, .mt.hc tr.grp td, .mt.hc .menu, .mt.hc .bar, .mt.hc .chip, .mt.hc .mb, .mt.hc .mi, .mt.hc input, .mt.hc textarea, .mt.hc .ml { background: var(--mt-bg) !important; color: var(--mt-fg) !important; border-color: var(--mt-fg) !important; }
+/* The Desktop web view turns on forced colors by itself in this mode, which overrides every background with a system color so the selected row would show no color. Turn it off and drive the system colors from the variables instead */
+.mt.hc { forced-color-adjust: none; }
+.mt.hc tr.sel td { outline: 2px solid var(--mt-fg); outline-offset: -2px; }
+.mt.hc tr.r:hover td { outline: 1px dotted var(--mt-fg); outline-offset: -2px; }
+.mt.hc tr.sel td, .mt.hc tr.grp.sel td, .mt.hc .mb.pri, .mt.hc th .hb.on { background: var(--mt-selbg) !important; color: var(--mt-selfg) !important; }
+.mt.hc tr.dim td, .mt.hc .st, .mt.hc .note, .mt.hc .cnt, .mt.hc .gn, .mt.hc td.na { color: var(--mt-fg) !important; }
+.mt.hc tr.dim td { font-style: italic; }
+.mt.hc .st.warn { text-decoration: underline; }
+.mt.hc .srt { color: var(--mt-fg) !important; }
+
+/* Follows the theme: the secondary color is mixed from the foreground and background colors so it stays readable in a dark theme (a gray secondary text on a black background was unreadable) */
+.mt .st, .mt .tg, .mt .gl, .mt .note, .mt tr.grp .gn, .mt tr.grp .cnt, .mt tr.grp .car { color: color-mix(in srgb, var(--mt-fg, #252423) 68%, var(--mt-bg, #fff)); }
+.mt tr.dim td { color: color-mix(in srgb, var(--mt-fg, #252423) 40%, var(--mt-bg, #fff)); }
+.mt .bar { border-bottom-color: color-mix(in srgb, var(--mt-fg, #252423) 12%, var(--mt-bg, #fff)); }
+.mt th { border-bottom-color: color-mix(in srgb, var(--mt-fg, #252423) 30%, var(--mt-bg, #fff)); }
+.mt tr.r:not(.sel):hover td, .mt tr.grp:not(.sel):hover td { background: color-mix(in srgb, var(--mt-fg, #252423) 8%, var(--mt-bg, #fff)); }
+.mt tr.grp td { background: color-mix(in srgb, var(--mt-fg, #252423) 4%, var(--mt-bg, #fff)); }
+.mt .q, .mt .ms, .mt .paste, .mt .mb, .mt .menu, .mt .mi { background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); border-color: color-mix(in srgb, var(--mt-fg, #252423) 30%, var(--mt-bg, #fff)); }
+.mt .mb.pri { background: var(--mt-fg, #252423); border-color: var(--mt-fg, #252423); color: var(--mt-bg, #fff); }
+
+/* Keyboard: the focused row has a top and bottom border in the text color, shown only after a key was pressed (a mouse click hides it); High Contrast uses the foreground color */
+.mt .wrap:focus { outline: none; }
+.mt .wrap:focus-visible { outline: 2px solid var(--mt-fg, #252423); outline-offset: -2px; }
+.mt.kbd .wrap:focus tr.kf td { box-shadow: inset 0 2px 0 var(--mt-fg, #252423), inset 0 -2px 0 var(--mt-fg, #252423); }
+.mt.hc .wrap:focus-visible { outline-color: var(--mt-fg); }
+.mt.hc .wrap:focus tr.kf td { box-shadow: inset 0 3px 0 var(--mt-fg), inset 0 -3px 0 var(--mt-fg) !important; }
+
+/* Landing page */
+.mt .land { padding: 16px; line-height: 1.8; color: color-mix(in srgb, var(--mt-fg, #252423) 75%, var(--mt-bg, #fff)); }
+.mt .land .lt { font-size: 1.4em; font-weight: 600; color: var(--mt-fg, #252423); margin-bottom: 6px; }
+
+/* Search boxes under the column headers (a second header row, sticky like the first; top is set from the height of the first row when the table is built) */
+.mt tr.csr th { top: calc(var(--mt-rh, 26px) + 2px); height: auto; padding: 2px 3px; cursor: default; font-weight: 400; background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); border-bottom: 1px solid var(--mt-line, #e1dfdd); }
+.mt tr.csr th input.cs { width: 100%; box-sizing: border-box; height: calc(1.3em + 6px); font: inherit; font-size: .9167em; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--mt-fg, #252423) 25%, var(--mt-bg, #fff)); border-radius: 2px; background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); }
+.mt tr.csr th input.cs:focus { outline: 1px solid var(--mt-fg, #252423); border-color: var(--mt-fg, #252423); }
+.mt tr.csr th input.cs:not(:placeholder-shown) { border-color: color-mix(in srgb, var(--mt-fg, #252423) 55%, var(--mt-bg, #fff)); }   // a box with text: darker neutral border
+.mt.hc tr.csr th input.cs { border-color: var(--mt-fg); }
+// Clear (x) button of the search boxes: drawn by MT in the header icon tone (each browser draws its own, Android in blue), same thin cross on every device.
+.mt input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: .9em; height: .9em; margin-left: 2px; cursor: pointer; background-color: var(--mt-icon, #8a8886);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2.5 2.5l7 7M9.5 2.5l-7 7' stroke='black' stroke-width='1.6' stroke-linecap='round'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2.5 2.5l7 7M9.5 2.5l-7 7' stroke='black' stroke-width='1.6' stroke-linecap='round'/></svg>") center / contain no-repeat; }
+.mt input[type="search"]::-webkit-search-cancel-button:hover { background-color: var(--mt-fg, #252423); }
+.mt.hc input[type="search"]::-webkit-search-cancel-button { background-color: var(--mt-fg); }
+.mt th.dragging { opacity: .5; }   // dragging to reorder columns
+.mt th.dropto { box-shadow: inset 3px 0 0 #0078d4; }
+
+/* Load more button in the status bar (load more when scrolling to the end) */
+.mt .st .more { font: inherit; border: 1px solid #c8c6c4; background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); border-radius: 3px; padding: 0 6px; cursor: pointer; margin-left: 2px; }
+
+/* High Contrast: a cell matching a color rule is shown with a thick border and bold text instead of a color (system colors override cell colors) */
+.mt.hc td.cfhit { outline: 2px solid var(--mt-fg); outline-offset: -3px; font-weight: 700; }
+.mt .bar > .lsr { font: inherit; border: 1px solid #c8c6c4; background: var(--mt-bg, #fff); color: var(--mt-fg, #252423); border-radius: 3px; padding: 0 6px; cursor: pointer; margin-left: 4px; }
+/* Data category Web URL */
+.mt .lnk { color: #0f6cbd; text-decoration: underline; cursor: pointer; }
+.mt .lnk:hover { text-decoration-thickness: 2px; }
+.mt.hc .lnk { color: var(--mt-fg); }
+/* Sort and filter by color */
+.mt .mcl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 8px; }
+.mt .mcll { font-size: .9167em; opacity: .75; min-width: 92px; }
+.mt .csw { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; }
+.mt .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); vertical-align: middle; }
+.mt .sw.none { background: repeating-linear-gradient(45deg, transparent 0 3px, rgba(0,0,0,.25) 3px 4px); }
+.mt .chip .sw { margin: 0 2px; }
+/* Custom order panel */
+.mt .corder .ml.col { max-height: 260px; }
+.mt .corder .cor { display: flex; align-items: center; gap: 4px; padding: 1px 4px; }
+.mt .corder .cor .cn { width: 2em; text-align: right; opacity: .6; font-variant-numeric: tabular-nums; }
+.mt .corder .cor .v { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt .corder .cor .mb { padding: 0 6px; font-size: .8333em; line-height: 1.6; }
+.mt .corder .cor .mb[disabled] { opacity: .3; cursor: default; }
