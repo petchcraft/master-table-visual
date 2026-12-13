@@ -170,6 +170,7 @@
   "Msg_overSel": "More than {0} rows selected, cannot send to the page",
   "Msg_noTarget": "Cannot send the filter to the page (field has no column name)",
   "Visual_cf": "Conditional formatting",
+  "Msg_waitModel": "Waiting for data from the model",
   "Msg_land1": "1. Drag columns into Rows (as many as you like)",
   "Msg_land2": "2. Drag measures or number columns into Values",
   "Msg_land3": "3. Click a column header to sort, use ▾ to filter, group or freeze columns",

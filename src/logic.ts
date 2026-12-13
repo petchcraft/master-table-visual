@@ -106,7 +106,7 @@ function parseSection(sec: string): Fmt {
         if (ch === "\\") { lit = sec[i + 1] === undefined ? "" : sec[i + 1]; i++; }
         else if (ch === "\"") { const j = sec.indexOf("\"", i + 1); const end = j < 0 ? sec.length : j; lit = sec.slice(i + 1, end); i = end; }
         else if (ch === "[") { const b = bracket(sec, i); lit = b[0]; i = b[1]; }
-        else if (ch === "%") { pct = true; continue; }
+        else if (ch === "%") { pct = true; lit = "%"; }   // printed where the format puts it ("0.00 %" -> 90.00 %, "% 0.00" -> % 90.00), as the native table does
         if (lit === null && state === 1 && (ch === "E" || ch === "e") && (sec[i + 1] === "+" || sec[i + 1] === "-") && sec[i + 2] === "0") {
             let j = i + 2, n = 0; while (sec[j] === "0") { j++; n++; }
             sci = { plus: sec[i + 1] === "+", minExp: n }; i = j - 1; state = 2; continue;
@@ -129,12 +129,12 @@ function parseSection(sec: string): Fmt {
         pat = ip + "." + fr; scale = div;
     } else {
         while (pat.endsWith(",")) { pat = pat.slice(0, -1); scale++; }
-        if (scale && suffix === "" && !sci) div = scale;
+        if (scale && suffix.replace("%", "") === "" && !sci) div = scale;   // a percent sign right after the commas still lets them divide
     }
     const group = pat.indexOf(",") >= 0;
     const dot = pat.indexOf(".");
     let minDec = 0, maxDec = 0;
-    if (dot >= 0) { const d = pat.slice(dot + 1).replace(/,/g, ""); minDec = (d.match(/0/g) || []).length; maxDec = d.length; }
+    if (dot >= 0) { const d = pat.slice(dot + 1).replace(/,/g, ""); minDec = Math.min(20, (d.match(/0/g) || []).length); maxDec = Math.min(20, d.length); }   // older Intl engines accept at most 20 decimals (newer ones 100), so cap at 20 to never throw
     return { prefix, suffix, minDec, maxDec, pct, group, scale, div, sci };
 }
 
@@ -188,10 +188,10 @@ export function fmtNum(v: number, f: Fmt, shape?: (g: Fmt) => Fmt): string {
     const p = pickSection(v, f);
     if (p.g.lit !== undefined) return p.g.lit;
     const g = shape ? shape(p.g) : p.g;
-    if (g.sci) return (p.auto && v !== 0 ? "-" : "") + g.prefix + sciText(Math.abs(g.pct ? v * 100 : v), g) + (g.pct ? "%" : "") + g.suffix;
+    if (g.sci) return (p.auto && v !== 0 ? "-" : "") + g.prefix + sciText(Math.abs(g.pct ? v * 100 : v), g) + g.suffix;
     const s = digits(Math.abs(g.pct ? v * 100 : v) / (g.div ? Math.pow(1000, g.div) : 1), g.minDec, g.maxDec, g.group);
     const zero = Number(s.replace(/,/g, "")) === 0;
-    return (p.auto && !zero ? "-" : "") + g.prefix + s + (g.pct ? "%" : "") + g.suffix;
+    return (p.auto && !zero ? "-" : "") + g.prefix + s + g.suffix;
 }
 
 
@@ -285,7 +285,8 @@ export function rawOfKey(k: string): Prim | undefined {
     if (k.startsWith("number:")) { const x = Number(k.slice(7)); return isFinite(x) ? x : undefined; }
     if (k === "boolean:true") return true; if (k === "boolean:false") return false;
     const m = /^d(\d{4})-(\d{2})-(\d{2})(?:T(\d+))?$/.exec(k);
-    if (m) { const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])); if (m[4]) d.setTime(d.getTime() + Number(m[4])); return d; }
+    if (m) { const t = Number(m[4] || 0);   // wall-clock time of day: build from its parts (adding elapsed ms to midnight is an hour off on DST change days)
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Math.floor(t / 3600000), Math.floor(t / 60000) % 60, Math.floor(t / 1000) % 60, t % 1000); }
     return undefined;
 }
 /** A text value pasted into the menu with different case than the data (k001 vs K001): once the real values load, swap the key for the real value's key (the model compares case-insensitively). Returns true if anything changed. */
@@ -525,7 +526,7 @@ export function fieldColor(v: Prim): string {
     const x = v.trim(); if (!x) return "";
     if (/^#[0-9a-f]{3}$/i.test(x)) return ("#" + x[1] + x[1] + x[2] + x[2] + x[3] + x[3]).toUpperCase();   // expanded so contrast and theme helpers (6-digit only) can read it
     if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(x)) return x.toUpperCase();
-    if (COLOR_NAMES[x] && /[^\x00-\x7f]/.test(x)) return COLOR_NAMES[x];
+    if (Object.prototype.hasOwnProperty.call(COLOR_NAMES, x) && /[^\x00-\x7f]/.test(x)) return COLOR_NAMES[x];
     if (CSS_NAMES.has(x.toLowerCase())) return x.toLowerCase();
     if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/i.test(x)) return x.replace(/\s+/g, "");
     return "";
@@ -538,7 +539,13 @@ export function looksLikeColors(vs: ArrayLike<Prim>): boolean {
 }
 /** Columns used as color sources by the rules (they are not shown as table columns, like a field used only for formatting). */
 export function colorSources(rules: ReadonlyArray<ColorRule>): number[] { return [...new Set(rules.filter(r => r.src !== undefined).map(r => r.src as number))].sort((a, b) => a - b); }
-function colorOfToken(t: string): string { const x = t.trim(); if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(x)) return x.toUpperCase(); return COLOR_NAMES[x.toLowerCase()] || ""; }
+/** A color word of a rule as #RRGGBB: #rgb is expanded (the scale math and the contrast helpers read six digits), names come from COLOR_NAMES only (own keys, so "constructor" is not a color). */
+function colorOfToken(t: string): string {
+    const x = t.trim();
+    if (/^#[0-9a-f]{3}$/i.test(x)) return ("#" + x[1] + x[1] + x[2] + x[2] + x[3] + x[3]).toUpperCase();
+    if (/^#[0-9a-f]{6}$/i.test(x)) return x.toUpperCase();
+    const k = x.toLowerCase(); return Object.prototype.hasOwnProperty.call(COLOR_NAMES, k) ? COLOR_NAMES[k] : "";
+}
 export function parseColorRules(text: string, cols: ReadonlyArray<{ name: string; values: ArrayLike<Prim>; kind?: ColKind }>): { rules: ColorRule[]; bad: string[] } {
     const rules: ColorRule[] = [], bad: string[] = [];
     for (const part0 of String(text ?? "").split(/[;\n]/)) {
@@ -550,8 +557,8 @@ export function parseColorRules(text: string, cols: ReadonlyArray<{ name: string
         if (fi >= 0 && fi <= 2) {   // Color from a field: optional "text" before "from"; "totals" is refused (a color measure gives no value for the total row).
             const pre = toks.slice(0, fi).map(w => w.toLowerCase()), font = pre.some(w => FONT_WORDS.has(w)), sn = toks.slice(fi + 1).join(" ").toLowerCase();
             const src = sn ? cols.findIndex(x => String(x.name).trim().toLowerCase() === sn) : -1;
-            if (c < 0 || src < 0 || src === c || pre.some(w => !FONT_WORDS.has(w))) { bad.push(part); continue; }
-            rules.push({ c, conds: [], color: "", font, src }); continue;
+            if (c >= 0 && src >= 0 && src !== c && !pre.some(w => !FONT_WORDS.has(w))) { rules.push({ c, conds: [], color: "", font, src }); continue; }
+            // Not a column after "from": read the part as an ordinary rule, so a text condition on the word "from" (e.g. "Status: from red") keeps working.
         }
         if (toks.length && SCALE_WORDS.has(toks[0].toLowerCase())) {   // Color scale: numeric columns only, 2 or 3 known colors.
             const rest = toks.slice(1), font = rest.length > 0 && FONT_WORDS.has(rest[0].toLowerCase()); if (font) rest.shift();
@@ -774,6 +781,12 @@ export class SearchIndex {
         const n = this.n;
         this.cols = this.src.map(c => {
             const u: string[] = [], ix = new Uint32Array(n), m = new Map<unknown, number>(), dm = new Map<number, number>(); let negZero = -1;
+            if (c.formats) {   // per-row format strings (dynamic format): the same value can read differently on each row, so dedupe on value and format together, as the cells show them
+                const fm = new Map<string, number>();
+                for (let i = 0; i < n; i++) { const v = c.values[i], f = cellFormat(c, i) || "", key = (v instanceof Date ? "d" + v.getTime() : typeof v + ":" + String(v) + (typeof v === "number" && v === 0 && 1 / v < 0 ? "-" : "")) + "\u0001" + f;
+                    let k = fm.get(key); if (k === undefined) { k = u.length; u.push(foldText(fmt(v, f || undefined), true)); fm.set(key, k); } ix[i] = k; }
+                return { u, ix };
+            }
             for (let i = 0; i < n; i++) {
                 const v = c.values[i]; let k: number | undefined;
                 if (v instanceof Date) k = dm.get(v.getTime());
@@ -1125,12 +1138,12 @@ export function loadView(json: string, colKeys: string[]): { view: View; groups:
     const at = (k: string) => colKeys.indexOf(k);
     const view: View = { filters: new Map(), search: typeof s.search === "string" ? s.search : "", sorts: [], cs: new Map() };
     for (const x of Array.isArray(s.cs) ? s.cs : []) { const c = x && typeof x.k === "string" ? at(x.k) : -1; if (c >= 0 && typeof x.t === "string" && x.t.trim()) view.cs!.set(c, x.t); }
-    for (const x of s.sorts || []) { const c = at(x.k); if (c >= 0 && (x.dir === 1 || x.dir === -1)) view.sorts.push({ col: c, dir: x.dir }); }
+    for (const x of Array.isArray(s.sorts) ? s.sorts : []) { const c = x && typeof x.k === "string" ? at(x.k) : -1; if (c >= 0 && (x.dir === 1 || x.dir === -1)) view.sorts.push({ col: c, dir: x.dir }); }
     for (const x of Array.isArray(s.ord) ? s.ord : []) { const c = x && typeof x.k === "string" ? at(x.k) : -1; if (c >= 0 && Array.isArray(x.v) && x.v.length) { if (!view.orders) view.orders = new Map(); view.orders.set(c, x.v.filter((k: unknown): k is string => typeof k === "string")); } }
-    for (const f of s.filters || []) { const c = at(f.k); if (c >= 0 && Array.isArray(f.keys) && f.keys.length) view.filters.set(c, new Set(f.keys.map(String))); }
+    for (const f of Array.isArray(s.filters) ? s.filters : []) { const c = f && typeof f.k === "string" ? at(f.k) : -1; if (c >= 0 && Array.isArray(f.keys) && f.keys.length) view.filters.set(c, new Set(f.keys.map(String))); }
     const pick = (x: unknown): ColorPick | undefined => { const o = x as ColorPick | undefined; return o && typeof o.k === "string" && colKeys.includes(o.k) && typeof o.color === "string" && (o.color === "" || /^#[0-9A-Fa-f]{3,8}$/.test(o.color)) ? { k: o.k, color: o.color, font: o.font === true } : undefined; };
     if (s.cl && typeof s.cl === "object") { const f = pick(s.cl.f), so = pick(s.cl.s); if (f || so) { view.color = {}; if (f) view.color.f = f; if (so) view.color.s = so; } }
-    const groups = (s.groups || []).map(at).filter(c => c >= 0);
+    const groups = (Array.isArray(s.groups) ? s.groups : []).map((k: unknown) => typeof k === "string" ? at(k) : -1).filter(c => c >= 0);
     const widths = new Map<string, number>();
     for (const x of Array.isArray(s.w) ? s.w : []) if (x && typeof x.k === "string" && colKeys.includes(x.k) && typeof x.px === "number" && x.px >= COL_W_MIN && x.px <= COL_W_MAX) widths.set(x.k, Math.round(x.px));
     const hidden = new Set<string>((Array.isArray(s.h) ? s.h : []).filter((k: unknown) => typeof k === "string" && colKeys.includes(k as string)) as string[]);
@@ -1148,7 +1161,10 @@ export function toCsvCapped(cols: Col[], rows: number[], maxChars: number): stri
     const cell = (v: Prim): string => {
         if (v === null || v === undefined || (typeof v === "number" && isNaN(v)) || (v instanceof Date && isNaN(v.getTime()))) return "";
         let s: string;
-        if (v instanceof Date) s = `${pad(v.getDate())}/${pad(v.getMonth() + 1)}/${v.getFullYear()}`;
+        if (v instanceof Date) {   // dd/mm/yyyy, plus the time when the value has one (HH:mm, with :ss when seconds are set)
+            s = `${pad(v.getDate())}/${pad(v.getMonth() + 1)}/${v.getFullYear()}`;
+            const h = v.getHours(), mi = v.getMinutes(), se = v.getSeconds(); if (h || mi || se) s += ` ${pad(h)}:${pad(mi)}` + (se ? `:${pad(se)}` : "");
+        }
         else if (typeof v === "number") return String(v);
         else if (typeof v === "boolean") s = v ? "TRUE" : "FALSE";
         else { s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; }
@@ -1210,7 +1226,7 @@ export function widthSamples(values: readonly Prim[], cap: number): number[] {
     for (let i = cap; i < n; i++) {
         const v = values[i];
         if (v === null || v === undefined) continue;
-        const len = v instanceof Date ? 10 : String(v).length;
+        const len = v instanceof Date ? (tod(v) ? (v.getSeconds() || v.getMilliseconds() ? 19 : 16) : 10) : String(v).length;   // dd/mm/yyyy, plus " HH:mm" or " HH:mm:ss" when the value has a time
         if (top.length === TOP && len <= top[TOP - 1][0]) continue;
         let j = top.length < TOP ? top.length : TOP - 1;
         top[j] = [len, i];
@@ -1302,7 +1318,7 @@ export function rulesOfCol(text: string, colName: string): Array<{ i: number; te
         const ix = p.indexOf(":"); if (ix <= 0 || p.slice(0, ix).trim().toLowerCase() !== want) return;
         const toks = p.slice(ix + 1).trim().split(/\s+/).filter(Boolean), color = toks.length ? colorOfToken(toks[toks.length - 1]) : "";
         const fi = toks.findIndex(w => FROM_WORDS.has(w.toLowerCase()));
-        if (fi >= 0 && fi <= 2) { out.push({ i, text: p.slice(ix + 1).trim(), color: "", font: toks.slice(0, fi).some(w => FONT_WORDS.has(w.toLowerCase())), src: toks.slice(fi + 1).join(" ") }); return; }
+        if (fi >= 0 && fi <= 2 && fi < toks.length - 1 && !(fi === toks.length - 2 && colorOfToken(toks[toks.length - 1]))) { out.push({ i, text: p.slice(ix + 1).trim(), color: "", font: toks.slice(0, fi).some(w => FONT_WORDS.has(w.toLowerCase())), src: toks.slice(fi + 1).join(" ") }); return; }
         if (toks.length && SCALE_WORDS.has(toks[0].toLowerCase())) { const rest = toks.slice(1), font = rest.length > 0 && FONT_WORDS.has(rest[0].toLowerCase()); out.push({ i, text: p.slice(ix + 1).trim(), color, font, scale: rest.slice(font ? 1 : 0).map(colorOfToken) }); return; }
         const tail = toks.slice(Math.max(0, toks.length - 3), toks.length - 1).map(w => w.toLowerCase());   // up to two words before the color
         out.push({ i, text: p.slice(ix + 1).trim(), color, font: tail.some(w => FONT_WORDS.has(w)), tot: tail.some(w => TOT_WORDS.has(w)) });

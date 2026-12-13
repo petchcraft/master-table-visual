@@ -6,7 +6,7 @@
 .mt .st { color: #605e5c; }
 .mt .tg { color: #605e5c; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
 .mt .chip { border: 1px solid var(--mt-line, #e1dfdd); background: color-mix(in srgb, var(--mt-fg, #252423) 5%, var(--mt-bg, #fff)); color: var(--mt-fg, #252423); border-radius: 10px; padding: 1px 8px; font: inherit; cursor: pointer; }
-.mt .wrap { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.mt .wrap { flex: 1; min-height: 0; overflow: auto; position: relative; overflow-anchor: none; }   // the row spacers change height while scrolling: the browser must not shift scrollTop to anchor content
 .mt .empty { padding: 8px; color: #605e5c; }
 .mt table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .mt th { position: sticky; top: 0; z-index: 2; background: var(--mt-hbg, #fff); color: var(--mt-hfg, #252423); text-align: left; font-weight: var(--mt-hw, 600); border-bottom: 1px solid var(--mt-line, #e1dfdd); padding: 0 calc(12px + 2em) 0 6px; height: calc(var(--mt-rh, 26px) + 2px); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

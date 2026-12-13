@@ -71,7 +71,7 @@ const SPLIT = new WeakMap<object, { c: unknown; tot: powerbi.PrimitiveValue[]; n
 export function splitTotals<C extends CatIn>(c: C): { c: C; tot: powerbi.PrimitiveValue[]; names: string[] } {
     if (!c || !c.values) return { c, tot: [], names: [] };
     const hit = SPLIT.get(c); if (hit) return hit as { c: C; tot: powerbi.PrimitiveValue[]; names: string[] };
-    const vs = Array.from(c.values), isT = vs.map(v => !!(v.source.roles && v.source.roles.totals));
+    const vs = Array.from(c.values), isT = vs.map(v => !!(v.source.roles && v.source.roles.totals && !v.source.roles.values));   // the same measure in Values and Totals arrives as one column with both roles: keep it as a value (its per-row value is not a grand total)
     let out: { c: C; tot: powerbi.PrimitiveValue[]; names: string[] };
     if (!isT.some(Boolean)) out = { c, tot: [], names: [] };
     else {
@@ -87,11 +87,28 @@ export function splitTotals<C extends CatIn>(c: C): { c: C; tot: powerbi.Primiti
  *  No name matches at all = fall back to positional order. Some match = the unmatched ones get no total (no guessing) */
 const AGG_PRE = /^(sum|average|avg|count|distinct count|countd|min|max|median|ผลรวม|ค่าเฉลี่ย|จำนวน|ต่ำสุด|สูงสุด)\s*(of|ของ)\s+/i;
 const STOP = new Set(["all", "total", "totals", "grand", "overall", "sum", "avg", "average", "count", "min", "max", "ทั้งหมด", "รวม", "ยอดรวม", "ทั้งข้อมูล"]);
-const coreOf = (n: string) => String(n ?? "").trim().replace(AGG_PRE, "").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(w => w && !STOP.has(w)).sort().join(" ");
+/** Thai has no spaces between words, so a total word is glued to the name ("ยอดขายรวม", "รวมกำไร"): strip it from either end of a token (longest first). */
+const TH_TOT = ["ทั้งข้อมูล", "ทั้งหมด", "ยอดรวม", "รวม"];
+const thaiCut = (w: string): string => { for (const t of TH_TOT) { if (w.length > t.length && w.endsWith(t)) return w.slice(0, -t.length); if (w.length > t.length && w.startsWith(t)) return w.slice(t.length); } return w; };
+const thaiTot = (w: string): boolean => thaiCut(w) !== w;
+const coreOf = (n: string) => String(n ?? "").trim().replace(AGG_PRE, "").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).map(thaiCut).filter(w => w && !STOP.has(w)).sort().join(" ");
+/** Aggregation named in a column name, as a prefix ("Average of X") or as a word ("X avg all"); "" = none. Used only to tell apart value columns that share a core name. */
+const AGG_WORD: Record<string, string> = { sum: "sum", "ผลรวม": "sum", average: "avg", avg: "avg", "ค่าเฉลี่ย": "avg", count: "count", "จำนวน": "count", countd: "dcount", min: "min", "ต่ำสุด": "min", max: "max", "สูงสุด": "max", median: "median" };
+const aggOf = (n: string) => {
+    const x = String(n ?? "").trim().toLowerCase(), m = AGG_PRE.exec(x);
+    if (m) return /^distinct/.test(m[1]) ? "dcount" : AGG_WORD[m[1]] || m[1];
+    const w = x.split(/[^\p{L}\p{M}\p{N}]+/u).map(t => AGG_WORD[t]).filter(Boolean); return w.length === 1 ? w[0] : "";
+};
 export function totalsFor(valNames: string[], totNames: string[], totVals: powerbi.PrimitiveValue[]): { vals: (powerbi.PrimitiveValue | null)[]; src: (string | null)[] } {
-    const vc = valNames.map(coreOf), tc = totNames.map(coreOf);
-    const pick = vc.map(c => { if (!c) return -1; const hit = tc.map((t, j) => t === c ? j : -1).filter(j => j >= 0); return hit.length === 1 ? hit[0] : -1; });
-    const any = pick.some(j => j >= 0);
+    const vc = valNames.map(coreOf), tc = totNames.map(coreOf), va = valNames.map(aggOf), ta = totNames.map(aggOf);
+    // A total pairs with a value column when the core names match and nothing else claims it. Several value columns with the same core (Sum of X, Average of X): the aggregation word must match too, otherwise none of them gets it (a sum must never show under an average).
+    const pick = vc.map((c, i) => {
+        if (!c) return -1; const hit = tc.map((t, j) => t === c ? j : -1).filter(j => j >= 0);
+        if (vc.filter(x => x === c).length === 1 && hit.length === 1) return hit[0];
+        const h2 = hit.filter(j => va[i] && ta[j] === va[i]); return h2.length === 1 ? h2[0] : -1;
+    });
+    for (let i = 0; i < pick.length; i++) if (pick[i] >= 0 && pick.indexOf(pick[i]) !== i) { const j = pick[i]; for (let k = 0; k < pick.length; k++) if (pick[k] === j) pick[k] = -1; }
+    const any = pick.some(j => j >= 0) || vc.some(c => c && tc.includes(c));   // a name relation exists (even an ambiguous one): never fall back to position
     const idx = any ? pick : valNames.map((_, i) => i < totVals.length ? i : -1);
     return { vals: idx.map(j => j >= 0 ? totVals[j] ?? null : null), src: idx.map(j => j >= 0 ? totNames[j] ?? null : null) };
 }
@@ -107,7 +124,7 @@ export function promoteTotals<C extends CatIn>(c: C): { c: C; tot: powerbi.Primi
     const vs = Array.from(c.values), cores = vs.map(v => coreOf(v.source.displayName));
     const isT = vs.map((v, i) => {
         const words = String(v.source.displayName ?? "").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u);
-        if (!words.some(w => TOT_WORD.has(w)) || !cores[i]) return false;
+        if (!words.some(w => TOT_WORD.has(w) || thaiTot(w)) || !cores[i]) return false;
         if (cores.filter((x, j) => j !== i && x === cores[i]).length !== 1) return false;
         const a = v.values; if (!a.length) return true; const f = a[0];   // 0 rows (filtered to empty) still moves, so the column set does not flip back and forth
         for (let k = 1; k < a.length; k++) if (a[k] !== f) return false;

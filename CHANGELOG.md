@@ -2,6 +2,47 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.95
+
+- A percent sign in a measure format is printed where the format string puts it, as the native table does: "0.00 %" shows 90.00 % and "% 0.00" shows % 90.00 (they used to show 90.00% followed by a space, and a space followed by 90.00%).
+
+## 0.9.20.94
+
+- Sorting all data in the model waits up to about 60 seconds for the model to answer before the status bar warns (it was about 30). A 50-million-row model on Premium Per User took about 23 seconds to sort, so larger models showed the warning while the model was still sorting.
+
+## 0.9.20.93
+
+Fixes from the same review and from Power BI Desktop runs on DirectQuery, composite and RLS models:
+- While a model query is still running (DirectQuery can take minutes) and Rows fields are bound, the table says "Waiting for data from the model" instead of showing the "Drag columns into Rows" start page.
+- The same measure in Values and in Totals stays a value column (it used to vanish, and the Total row showed one row's value under another column).
+- Column widths make room for the Total row, so a long total is not cut off when every row value is short.
+- A row selection that a bookmark applies while a new data set is still loading is drawn once loading finishes (it used to be lost).
+- Column filters built by unticking values (exclude mode) on incomplete data are sent to the page as "not in" the unticked values, instead of "in" only the loaded values, which emptied other visuals of values not loaded yet.
+- Over about 600,000 rows the scroll range is compressed so the last rows can still be reached (browsers cap an element's height).
+- Rows loaded in segments keep each row's dynamic format string when segments are joined; a renamed field or a changed model format shows on data that is kept; new measure values with the same rows are not mistaken for the previous update.
+- A remembered date-time filter value is rebuilt at the same clock time on daylight saving change days.
+- Rows already loaded count toward the row cap after a segment join, so loading stops at the cap.
+- Two page messages are joined with a wide space instead of " , ".
+
+## 0.9.20.92
+
+Fixes found by a line-by-line review of the source before submission:
+- Whole-data totals from the Totals field stay under their own column after value columns are dragged into another order (they used to follow the position). The total row is no longer redrawn on every update.
+- Two value columns with the same name and different aggregations (Sum of X, Average of X) no longer share one total: the aggregation word decides, and an ambiguous total is left out rather than guessed by position.
+- Sort ascending or descending from the column menu asks the model to sort the whole data when the data is incomplete, the same as clicking the header (it used to sort only the loaded rows).
+- A custom order works on a column the model is already sorting.
+- Shortcuts keep the dragged column order.
+- Export CSV contains the columns on screen: columns hidden with Hide this column and color-source columns of "from" rules are left out. Date-time values keep their time (dd/mm/yyyy HH:mm).
+- Export while rows load on scroll: when Power BI refuses to load more (data cap), the loaded rows are exported at once instead of waiting, and no download starts later on its own.
+- Whole-table search finds values by the text a dynamic format string shows on each row.
+- Every update ends with renderingFinished or renderingFailed even when the error thrown inside cannot be turned into text.
+- A saved state with bad entries (for example a null sort) loads its valid parts instead of stopping the update.
+- Format strings with more than 20 decimals are capped at 20 instead of throwing.
+- Typing in the search box after removing every Rows field no longer throws.
+- A failed download shows "Cannot export" instead of leaving "Exporting" on screen.
+- Thai total names without spaces ("ยอดขายรวม", "รวมกำไร") pair with their value column.
+- Color rules: three-digit colors (#fff) work in a scale; words such as "constructor" are not taken as color names; a text condition on the word "from" (Status: from red) works as before .91.
+
 ## 0.9.20.91
 
 - Color from a field (like conditional formatting Format style: Field value): a rule `<column>: [text] from <color column>` (Thai `สีจาก`) colors each row with the color written in another column of the same row, e.g. a measure that returns "#D64550" or "Green". Accepts #RGB, #RRGGBB, #RRGGBBAA, CSS color names, rgb() and rgba(); a row whose value is not a color falls through to the next rule. The color column is not shown as a table column while a rule uses it. Conditional colors (column menu) lists every column whose values are all colors as a one-click choice. The total row is not colored by these rules (a color measure has no total value in the table).

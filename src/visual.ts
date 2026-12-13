@@ -5,8 +5,8 @@
 // All cell text is set with textContent (never parsed as HTML). Pure logic lives in logic.ts, which has unit tests.
 import powerbi from "powerbi-visuals-api";
 import "./../style/visual.less";
-import { cellFormat, totalFormat, withFiltersOf, totalColor, colorSources, looksLikeColors, fieldColor, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
-import { runRenderingUntilComplete } from "./kit/host/rendering";
+import { cellFormat, totalFormat, Acc, withFiltersOf, totalColor, colorSources, looksLikeColors, fieldColor, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
+import { runRenderingUntilComplete, reasonOf } from "./kit/host/rendering";
 import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
 import { initLocalization, T } from "./kit/i18n/i18n";
 import { hcPalette } from "./kit/color/hc";
@@ -23,9 +23,9 @@ import ISelectionManager = powerbi.extensibility.ISelectionManager;
 import ISelectionId = powerbi.visuals.ISelectionId;
 import IVisualHost = powerbi.extensibility.visual.IVisualHost;
 /** Visual version, written in the first diagnostic line (kept equal to pbiviz.json by tests/version.test.mjs). */
-const MT_VER = "0.9.20.91";
+const MT_VER = "0.9.20.95";
 
-const RENDER_WATCHDOG_MS = 15000, PREBUILD_MIN_ROWS = 20000, PREBUILD_MAX_BYTES = 200 * 1024 * 1024, BUF = 12, SEARCH_MS = 200, SEARCH_DEBOUNCE_MIN = 3000, CSV_MAX_CHARS = 30 * 1048576;
+const MAX_BODY_PX = 15000000, RENDER_WATCHDOG_MS = 15000, PREBUILD_MIN_ROWS = 20000, PREBUILD_MAX_BYTES = 200 * 1024 * 1024, BUF = 12, SEARCH_MS = 200, SEARCH_DEBOUNCE_MIN = 3000, CSV_MAX_CHARS = 30 * 1048576;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {
     const e = document.createElement(t); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e;
 };
@@ -93,7 +93,7 @@ export class Visual implements IVisual {
     private cats: powerbi.DataViewCategoryColumn[] = [];
     private win = [-1, -1]; private cw = { on: false, c0: 0, c1: 0 }; private loadSt: "complete" | "loading" | "limit" | "partial" = "complete";
     private vcTot = new Set<string>();   // Names of totals that come from a visual calculation (promoteTotals).
-    private modelTot: (powerbi.PrimitiveValue | null)[] = []; private modelTotSrc: (string | null)[] = [];   // Whole-data totals from measures in the Totals field, in value-column order.
+    private modelTot: (powerbi.PrimitiveValue | null)[] = []; private modelTotSrc: (string | null)[] = []; private modelTotKey: string[] = [];   // Whole-data totals from measures in the Totals field, in the host's value-column order; modelTotKey = query key of each, so a reordered column still finds its own total.
     private sortWant: string | null = null; private sortTry = 0; private sortFail = false; private sortFailWant = ""; private srtNow = ""; private sortTimer = 0;   // Waiting for the host to confirm the sort (Service drops sort commands issued while the page is opening).
     private lazyN = 0; private chunkN = 0; private lazySet = false; private pendExport = false;
     private acc = new SegAcc<powerbi.DataViewCategoryColumn, powerbi.DataViewValueColumn>(); private beyondOn = false;
@@ -125,6 +125,7 @@ export class Visual implements IVisual {
             // A lone ":" is the first keystroke of "::", so it is not searched either.
             if (q.value.trimStart().startsWith("::") || q.value.trim() === ":") { if (q.value.trim() === "::diag") { q.value = this.view.search; this.toggleDiag(); } return; }
             this.view.search = q.value; clearTimeout(this.rTimer);
+            if (!this.cols.length) return;   // landing page (no Rows fields): nothing to search, and the kept filters refer to columns that are gone
             if (this.n > SEARCH_DEBOUNCE_MIN) this.rTimer = window.setTimeout(() => this.refresh(), SEARCH_MS); else this.refresh();
             clearTimeout(this.qTimer); this.qTimer = window.setTimeout(() => this.pushPage(), 400);
         });
@@ -244,8 +245,9 @@ export class Visual implements IVisual {
             if (this.sortFail && this.srtNow === this.sortFailWant) { this.sortFail = false; this.paintStatus(); }   // The host resent the same data: the shortcut path skips redrawing the status bar, so repaint it here.
         }
         {   // Totals field: match by name first (totalsFor).
-            const tf = sp.tot.length ? totalsFor(Array.from((c?.values || []) as ArrayLike<powerbi.DataViewValueColumn>).map(v => v.source.displayName), sp.names, sp.tot) : { vals: [], src: [] };
-            if (JSON.stringify(tf) !== JSON.stringify([this.modelTot, this.modelTotSrc])) { this.modelTot = tf.vals; this.modelTotSrc = tf.src; this.paintTotal(); }
+            const hv = Array.from((c?.values || []) as ArrayLike<powerbi.DataViewValueColumn>);
+            const tf = sp.tot.length ? totalsFor(hv.map(v => v.source.displayName), sp.names, sp.tot) : { vals: [], src: [] }, tk = tf.vals.length ? hv.map(v => v.source.queryName || v.source.displayName) : [];
+            if (JSON.stringify([tf.vals, tf.src, tk]) !== JSON.stringify([this.modelTot, this.modelTotSrc, this.modelTotKey])) { this.modelTot = tf.vals; this.modelTotSrc = tf.src; this.modelTotKey = tk; this.paintTotal(); }
         }
         this.settings = dv ? this.fss.populateFormattingSettingsModel(MtSettings, dv) : new MtSettings(); const objs = dv?.metadata?.objects as never, lk = applyPreset(lookOf(this.settings), objs); showLook(this.settings, lk, objs); this.applyLook(lk, dv?.metadata?.objects);
         // Constant-color slots per measure in the Format pane: built on every update from the columns the host sends. Placed before the loading shortcut, otherwise editing the pane during loading makes the slots disappear.
@@ -294,7 +296,7 @@ export class Visual implements IVisual {
         // The configured cap (toolbar.loadCap) is reached: request no more. If loading stopped at the cap and the user raises it, continue immediately even though the data set is the same.
         // Count from the set actually held (eff.n), not the raw chunk: after a Format-pane edit the host resends the first 30,000 rows while the held set is already at the cap.
         // Counting the raw chunk used to trigger another request; the next chunk was ordered differently (duplicate Code values make the in-group order unstable) and was appended, exceeding the cap.
-        const nHave = Math.max(nRaw, eff && (eff.how === "keep" || eff.how === "acc") ? eff.n : 0), wasCap = this.capSet; this.capN = lk.loadCap;
+        const nHave = Math.max(nRaw, eff && (eff.how === "keep" || eff.how === "acc" || eff.how === "fix") ? eff.n : 0), wasCap = this.capSet; this.capN = lk.loadCap;
         // A new set (op 0) starts at the first chunk. If the host resends the start of the same set (Format edit) while the chain still holds the long set (keep), nHave is already large, so no more is requested.
         if (!replay && op === 0) { this.lazyN = 0; this.chunkN = 0; }
         if (!replay && seg && this.lazyN === 0) this.lazyN = Math.max(1, nRaw);
@@ -320,11 +322,12 @@ export class Visual implements IVisual {
             const dvx = dv as unknown as { table?: { totals?: unknown[] }; matrix?: { rows?: { root?: { children?: unknown[]; values?: unknown } } }; single?: { value?: unknown } } | undefined;
             const ag = (dv?.metadata?.columns || []).map(m => (m as unknown as { aggregates?: unknown }).aggregates ? m.queryName + "=" + JSON.stringify((m as unknown as { aggregates?: unknown }).aggregates) : "").filter(Boolean).join(" ");
             const mr = dvx?.matrix?.rows?.root;
-            this.dlog(`T tot=${dvx?.table?.totals ? JSON.stringify(dvx.table.totals).slice(0, 120) : "-"} agg=${ag.slice(0, 160) || "-"} mx=${mr ? (mr.children?.length ?? 0) + ":lv" + ((dvx?.matrix as { rows?: { levels?: unknown[] } } | undefined)?.rows?.levels?.length ?? "-") + ":st" + ((mr.children?.[0] as { isSubtotal?: boolean } | undefined)?.isSubtotal ?? "-") + ":" + JSON.stringify(mr.values ?? (mr.children?.[0] as { values?: unknown } | undefined)?.values ?? null).slice(0, 160) + " last:" + ((mr.children?.[(mr.children?.length ?? 1) - 1] as { isSubtotal?: boolean } | undefined)?.isSubtotal ?? "-") : "-"} sg=${dvx?.single ? JSON.stringify(dvx.single.value) : "-"} dvs=${o.dataViews?.length ?? 0}`);
+            this.dlog(`T tot=${dvx?.table?.totals ? JSON.stringify(dvx.table.totals).slice(0, 120) : "-"} agg=${ag.slice(0, 160) || "-"} mx=${mr ? (mr.children?.length ?? 0) + ":lv" + ((dvx?.matrix as { rows?: { levels?: unknown[] } } | undefined)?.rows?.levels?.length ?? "-") + ":st" + ((mr.children?.[0] as { isSubtotal?: boolean } | undefined)?.isSubtotal ?? "-") + ":" + JSON.stringify(mr.values ?? (mr.children?.[0] as { values?: unknown } | undefined)?.values ?? null).slice(0, 160) + " last:" + ((mr.children?.[(mr.children?.length ?? 1) - 1] as { isSubtotal?: boolean } | undefined)?.isSubtotal ?? "-") : "-"} sg=${dvx?.single ? JSON.stringify(dvx.single.value) : "-"} dvs=${o.dataViews?.length ?? 0} mc=${dv?.metadata?.columns?.length ?? "-"}/${(dv?.metadata?.columns || []).filter(m => m.roles?.rows).length}`);
           }
           // fx colors in table mapping: logs how many per-row objects the host sent, their shape, and the cf rules held by the file; recorded only when loading finishes.
           if (tv && this.loadSt !== "loading") { const cf = dv?.metadata?.objects?.cf; this.dlog(`C ob=${tv.objRows}/${tv.n} first=${tv.objFirst || "-"} cf=${cf ? JSON.stringify(cf).slice(0, 160) : "-"}`); } }
-        if (!c?.categories?.length) { this.closeMenu(); this.snap = null; this.gen++; this.cols = []; this.n = 0; this.wrap.replaceChildren(this.landing()); this.status.textContent = ""; return this.loadSt !== "loading"; }
+        // No rows yet. Rows fields bound (metadata lists them) = the model query is still running (DirectQuery can take minutes): say so instead of the "drag columns" landing page.
+        if (!c?.categories?.length) { const busy = (dv?.metadata?.columns || []).some(m => m.roles?.rows); this.closeMenu(); this.snap = null; this.gen++; this.cols = []; this.n = 0; this.wrap.replaceChildren(busy ? el("div", "empty land", T("Msg_waitModel", "Waiting for data from the model")) : this.landing()); this.status.textContent = ""; return this.loadSt !== "loading"; }
         // Segments remain and the host accepted the fetch command: data arrives as accumulating chunks (reprocessing every chunk would cost about n squared / 30,000 in total), so do the minimum and show only the number of rows loaded so far,
         // then process fully once, when complete or at the cap (no half-computed numbers). A table already drawn stays until the new data is complete.
         if (this.loadSt === "loading") { this.lite = true; this.status.textContent = T("Msg_loadingRows", "Loaded {0} rows", n0(eff && eff.how === "acc" ? eff.n : c.categories[0].values.length)) + " " + T("Msg_loading", "(loading more)");
@@ -573,7 +576,15 @@ export class Visual implements IVisual {
         // Measured rows: the first 300 plus the longest text of each column (widthSamples), otherwise long text deep in the data is clipped.
         const hw = (s: string) => { if (!cv) return s.length * fs * 0.66; cv.font = `600 ${fs}px ${ff}`; const r = cv.measureText(s).width; cv.font = `${fs}px ${ff}`; return r; };   // headers are drawn bold
         // Header room: 6 px left padding, right padding for the menu button with room for the chevron plus the sort arrow (a sorted header shows both, like Excel), a few px spare; reserved for every column so sorting does not squeeze the name against the button.
-        this.widths = this.cols.map(c => { let x = hw(c.name) + 20 + 3 * fs; for (const i of widthSamples(c.values.slice(0, this.n), 300)) x = Math.max(x, w(fmt(c.values[i], cellFormat(c, i))) + 16); return Math.round(Math.min(Math.max(x, 56), 320 * fs / 12)); });
+        // The Total row (and group totals, which are never larger for a sum) can be much longer than any single value (Qty 1 to 999 over 100,000 rows), so measure it too.
+        const totText = (c: Col, ci: number): string => {
+            if (!c.isMeasure || !this.showTotal) return "";
+            const k = this.modelTotKey.indexOf(this.colKeys[ci]), mv = k >= 0 ? this.modelTot[k] : null;
+            let t = typeof mv === "number" ? fmt(mv, totalFormat(c)) : "";
+            if (c.roll === "sum") { const a = new Acc(); for (let i = 0; i < this.n; i++) { const v = c.values[i]; if (typeof v === "number") a.add(v); } const u = fmt(a.v, totalFormat(c)); if (u.length > t.length) t = u; }
+            return t;
+        };
+        this.widths = this.cols.map((c, ci) => { let x = hw(c.name) + 20 + 3 * fs; const tt = totText(c, ci); if (tt) x = Math.max(x, hw(tt) + 16); for (const i of widthSamples(c.values.slice(0, this.n), 300)) x = Math.max(x, w(fmt(c.values[i], cellFormat(c, i))) + 16); return Math.round(Math.min(Math.max(x, 56), 320 * fs / 12)); });
         // A width the user set by dragging (remembered in mtState) overrides the auto-measured one.
         this.widths = this.widths.map((x, i) => this.userW.get(this.colKeys[i]) ?? x);
     }
@@ -708,7 +719,10 @@ export class Visual implements IVisual {
         const s = this.view.sorts, k = s.findIndex(x => x.col === i);
         if (!add) this.view.sorts = k >= 0 && s.length === 1 ? (s[0].dir > 0 ? [{ col: i, dir: -1 }] : []) : [{ col: i, dir: 1 }];
         else if (k < 0) s.push({ col: i, dir: 1 }); else if (s[k].dir > 0) s[k].dir = -1; else s.splice(k, 1);
-        // Incomplete data (or data the model was previously asked to sort) in table mode: let the model sort the whole data and send the top rows in that order; the rows already loaded are sorted locally in the meantime.
+        this.sortChanged();
+    }
+    /** After view.sorts changed from the header or the column menu: incomplete data (or data the model was previously asked to sort) in table mode lets the model sort the whole data and send the top rows in that order; the rows already loaded are sorted locally in the meantime. */
+    private sortChanged() {
         if (this.tableMode && (this.loadSt === "limit" || this.loadSt === "partial" || this.hostSort)) this.sortHost();
         this.build(); this.refresh();
     }
@@ -724,8 +738,9 @@ export class Visual implements IVisual {
         clearTimeout(this.sortTimer);
         this.sortTimer = window.setTimeout(() => {
             if (this.sortWant === null || this.srtNow === this.sortWant) { const was = this.sortWant !== null; this.sortWant = null; if (was && this.cols.length) this.paintStatus(); return; }
-            // Resent every 3 s, up to 9 times (about 30 s); if still unanswered, the status bar warns that the model has not sorted, so the arrow is not misleading.
-            if (++this.sortTry > 9) { this.dlog("O sort no reply"); this.sortFailWant = this.sortWant; this.sortWant = null; this.sortFail = true; this.paintStatus(); return; }
+            // Resent every 3 s, up to 20 times (about 60 s); if still unanswered, the status bar warns that the model has not sorted, so the arrow is not misleading.
+            // A 50-million-row model on Premium Per User took about 23 s to answer, so 30 s left too little room for larger models; resending did not slow the answer.
+            if (++this.sortTry > 20) { this.dlog("O sort no reply"); this.sortFailWant = this.sortWant; this.sortWant = null; this.sortFail = true; this.paintStatus(); return; }
             this.dlog(`O sort retry#${this.sortTry}`);
             try { this.host.applyCustomSort({ sortDescriptors: d }); } catch (e) { this.dlog("O sort error " + String(e)); return; }
             this.armSortCheck(d);
@@ -795,10 +810,11 @@ export class Visual implements IVisual {
     private calcBars() { this.barRng = this.bars ? this.cols.map(c => c.isMeasure ? barRange(c.values, this.rows) : null) : []; }
 
     private refresh() {
+        if (!this.cols.length) return;   // landing page: no columns to filter or draw
         // A pasted value with different case (k001) uses the key of the real value (K001) once it has loaded, otherwise the table filters down to 0 rows.
         for (const [c, set] of this.view.filters) if (c < this.nCat) remapCase(set, this.sx().colIx(c).u);
         // The model's sort already matches the arrow: use the model's order and do not sort again locally (it already handles case, collation and ties).
-        const keepHost = this.hostSort && this.hostKey === JSON.stringify(this.view.sorts);
+        const keepHost = this.hostSort && this.hostKey === JSON.stringify(this.view.sorts) && !this.view.sorts.some(x => this.view.orders?.has(x.col));   // a custom order cannot be sent to the model, so a column that has one is always sorted here
         this.rows = visibleRows(this.cols, this.n, keepHost ? { ...this.view, sorts: [] } : this.view, this.sx()); this.applyColorView(); this.calcBars();
         this.items = groupItems(this.cols, this.rows, this.groups, this.collapsed, this.cols.map((c, i) => c.isMeasure ? i : -1).filter(i => i >= 0), this.view.sorts, this.sx());
         this.paintStatus();
@@ -915,20 +931,24 @@ export class Visual implements IVisual {
      *  The file is limited to 30 MB per the documentation; when export is not allowed, the reason is shown on screen, never silent. */
     private exportCsv() {
         // Data is waiting for scroll (only the first chunk loaded): load all of it first, then export automatically.
-        if (this.lazySet && this.loadSt === "limit") { this.pendExport = true; this.loadMore(true); this.pageNote.textContent = T("Msg_exportWait", "Loading all rows before export"); this.pageNote.classList.remove("warn"); return; }
+        if (this.lazySet && this.loadSt === "limit") {
+            this.loadMore(true);   // a refused fetch (host cap) leaves loadSt at "limit": export the loaded rows now instead of waiting for an update that may never come, or that would start the download later unasked
+            if ((this.loadSt as string) === "loading") { this.pendExport = true; this.pageNote.textContent = T("Msg_exportWait", "Loading all rows before export"); this.pageNote.classList.remove("warn"); return; }
+        }
         const ds = this.host.downloadService, say = (m: string, warn = true) => { this.pageNote.textContent = m; this.pageNote.classList.toggle("warn", warn); };
         if (!ds) { say(T("Msg_noDl", "Power BI download service is not available here")); return; }
         ds.exportStatus().then(st => {
             const why = ["", T("Msg_dl1", "The visual did not declare the download privilege"), T("Msg_dl2", "Downloads are not available here, for example in the mobile app (on Power BI Desktop, sign in first)"), T("Msg_dl3", "Your admin has blocked downloads from custom visuals")][st as number];
             if (st !== powerbi.PrivilegeStatus.Allowed) { say(T("Msg_dlFail", "Cannot export: {0}", why || String(st))); return; }
             // Stop building as soon as the character count exceeds the cap (real bytes are never fewer than characters, so it is certain to exceed); do not build the whole block before checking. If the character count is within the cap, measure the real bytes as before.
-            const csv = toCsvCapped(this.cols, this.rows, CSV_MAX_CHARS), part = this.loadSt === "limit" || this.loadSt === "partial", lazy0 = this.lazySet;   // Incomplete data: the file must say it contains only the loaded rows.
+            const shown = this.cols.filter((_, i) => !this.hidden.has(this.colKeys[i]) && !this.cfSrc.has(i));   // the columns on screen, like Export data > Data with current layout: not the ones the user hid, not color-source columns
+            const csv = toCsvCapped(shown, this.rows, CSV_MAX_CHARS), part = this.loadSt === "limit" || this.loadSt === "partial", lazy0 = this.lazySet;   // Incomplete data: the file must say it contains only the loaded rows.
             if (csv === null) { say(T("Msg_tooBig", "File is {0} MB, over the 30 MB limit. Filter it down first", "30+")); return; }
             const mb = new Blob([csv]).size / 1048576;
             if (mb > 30) { say(T("Msg_tooBig", "File is {0} MB, over the 30 MB limit. Filter it down first", mb.toFixed(1))); return; }
             say(T("Msg_exporting", "Exporting {0} rows ({1} MB)", n0(this.rows.length), mb.toFixed(1)), false);
-            ds.exportVisualsContentExtended(csv, "MasterTable.csv", "csv", T("Msg_dlDesc", "Data from Master Table")).then(r => say(r && r.downloadCompleted ? T("Msg_exported", "Exported {0} rows", n0(this.rows.length)) + (part ? " ⚠ " + T("Msg_exportPartial", "incomplete data, only the loaded rows were exported") + (lazy0 ? " " + T("Msg_exportLazy", "Press Load all, then export again to get every row") : "") : "") : T("Msg_dlCancel", "Cancelled or download failed"), !(r && r.downloadCompleted) || part));
-        });
+            return ds.exportVisualsContentExtended(csv, "MasterTable.csv", "csv", T("Msg_dlDesc", "Data from Master Table")).then(r => say(r && r.downloadCompleted ? T("Msg_exported", "Exported {0} rows", n0(this.rows.length)) + (part ? " ⚠ " + T("Msg_exportPartial", "incomplete data, only the loaded rows were exported") + (lazy0 ? " " + T("Msg_exportLazy", "Press Load all, then export again to get every row") : "") : "") : T("Msg_dlCancel", "Cancelled or download failed"), !(r && r.downloadCompleted) || part));
+        }).catch(e => say(T("Msg_dlFail", "Cannot export: {0}", reasonOf(e))));   // a rejected download must not leave "Exporting" on screen or an unhandled rejection
     }
 
     private dlog(t: string) {
@@ -968,26 +988,38 @@ export class Visual implements IVisual {
 
     /** Draw only the rows on screen plus a buffer; frozen columns use sticky left from the fixed widths.
      *  Scrolling a few rows at a time slides the window incrementally (remove rows that left the screen, add new rows at the entering end, keep the middle) instead of rebuilding the whole window every step; a long jump or a forced redraw (force) rebuilds the whole window. */
+    /** Browsers cap an element's height (Chromium about 33.5 million px, Firefox about 17.9 million), so over MAX_BODY_PX of rows the body is drawn MAX_BODY_PX high and
+     *  one pixel of scroll moves k pixels of rows (H = drawn height). The last scroll position maps exactly to the last rows: k = (full - view) / (H - view), view = body area between header and total row. */
+    private vscale(N: number): { H: number; k: number } {
+        const full = N * this.rh; if (full <= MAX_BODY_PX) return { H: full, k: 1 };
+        const view = Math.max(this.rh, (this.wrap.clientHeight || 600) - (this.table?.tHead?.offsetHeight || 0) - (this.tfoot?.offsetHeight || 0));
+        return { H: MAX_BODY_PX, k: (full - view) / (MAX_BODY_PX - view) };
+    }
+
     private paintBody(force: boolean) {
         if (!this.tbody) return;
-        const top = Math.max(0, Math.floor((this.scrollWant ? this.scrollWant[0] : this.wrap.scrollTop) / this.rh) - BUF), vis = Math.ceil((this.wrap.clientHeight || 600) / this.rh) + BUF * 2;
-        const N = this.items.length, a = Math.min(top, Math.max(0, N - 1)), b = Math.min(N, a + vis);
-        if (!force && a === this.win[0] && b === this.win[1]) return;
-        const prev = this.win; this.win = [a, b];
-        const L = this.lefts(), kids = this.tbody.children;
+        const N = this.items.length, st = this.scrollWant ? this.scrollWant[0] : this.wrap.scrollTop, sc = this.vscale(N), v = st * sc.k;   // v = scroll position in full-height pixels
+        const top = Math.max(0, Math.floor(v / this.rh) - BUF), vis = Math.ceil((this.wrap.clientHeight || 600) / this.rh) + BUF * 2;
+        const a = Math.min(top, Math.max(0, N - 1)), b = Math.min(N, a + vis);
+        // Compressed scroll: the drawn rows sit where the scroll position maps them, so both spacers change on every scroll even when the row window does not
+        const padA = sc.k === 1 ? a * this.rh : Math.max(0, Math.round(st - (v - a * this.rh))), padB = sc.k === 1 ? (N - b) * this.rh : Math.max(0, sc.H - padA - (b - a) * this.rh);
+        const kids = this.tbody.children;
         const setPad = (tr: Element, h: number) => { ((tr as HTMLElement).firstChild as HTMLElement).style.height = h + "px"; };
+        if (!force && a === this.win[0] && b === this.win[1]) { if (sc.k !== 1 && kids.length > 1) { setPad(kids[0], padA); setPad(kids[kids.length - 1], padB); } return; }
+        const prev = this.win; this.win = [a, b];
+        const L = this.lefts();
         if (!force && !this.scrollWant && prev[0] >= 0 && a < prev[1] && b > prev[0] && kids.length === prev[1] - prev[0] + 2) {
             for (let r = prev[0]; r < a; r++) kids[1].remove();
             for (let r = prev[1]; r > b; r--) kids[kids.length - 2].remove();
             if (a < prev[0]) { const f = document.createDocumentFragment(); for (let r = a; r < prev[0]; r++) f.appendChild(this.makeRow(r, L)); kids[0].after(f); }
             if (b > prev[1]) { const f = document.createDocumentFragment(); for (let r = prev[1]; r < b; r++) f.appendChild(this.makeRow(r, L)); kids[kids.length - 1].before(f); }
-            setPad(kids[0], a * this.rh); setPad(kids[kids.length - 1], (N - b) * this.rh);
+            setPad(kids[0], padA); setPad(kids[kids.length - 1], padB);
         } else {
             const frag = document.createDocumentFragment();
             const pad = (h: number) => { const tr = el("tr", "pad"); const td = el("td"); td.colSpan = this.cols.length; td.style.height = h + "px"; tr.appendChild(td); return tr; };
-            frag.appendChild(pad(a * this.rh));
+            frag.appendChild(pad(padA));
             for (let r = a; r < b; r++) frag.appendChild(this.makeRow(r, L));
-            frag.appendChild(pad((N - b) * this.rh));
+            frag.appendChild(pad(padB));
             this.tbody.replaceChildren(frag);
             if (this.scrollWant) { const w = this.scrollWant; this.scrollWant = null; this.wrap.scrollTop = w[0]; this.wrap.scrollLeft = w[1]; }   // A rebuilt table (new data generation) restores the old scroll position; this must happen after rows exist to give the scroll height.
         }
@@ -1107,9 +1139,9 @@ export class Visual implements IVisual {
     private showKey() {
         const N = this.items.length; if (!N) { this.kr = -1; return; }
         this.kr = Math.max(0, Math.min(N - 1, this.kr));
-        const head = this.table?.tHead?.offsetHeight || this.rh, top = this.kr * this.rh, view = this.wrap.clientHeight - head;
-        if (top < this.wrap.scrollTop) this.wrap.scrollTop = top;
-        else if (top + this.rh > this.wrap.scrollTop + view) this.wrap.scrollTop = top + this.rh - view;
+        const head = this.table?.tHead?.offsetHeight || this.rh, top = this.kr * this.rh, view = this.wrap.clientHeight - head, k = this.vscale(N).k, v = this.wrap.scrollTop * k;   // positions in full-height pixels (k > 1 when the scroll range is compressed)
+        if (top < v) this.wrap.scrollTop = top / k;
+        else if (top + this.rh > v + view) this.wrap.scrollTop = (top + this.rh - view) / k;
         this.paintBody(true);
     }
 
@@ -1157,7 +1189,8 @@ export class Visual implements IVisual {
         // Data hit the cap: the total covers only the loaded rows, and the label must say so (it used to read as a total of all the data).
         // A measure in the Totals field = whole-data total from the model, used when the table shows every loaded row (no filter local to the visual); columns without one use the sum of the loaded rows as before.
         const part = this.loadSt === "limit" || this.loadSt === "partial", useM = this.modelTot.length > 0 && this.rows.length === this.n;
-        const mOf = (ci: number) => { const k = ci - this.nCat, v = useM && k >= 0 && k < this.modelTot.length ? this.modelTot[k] : null; return typeof v === "number" ? v : null; };
+        const tix = (ci: number) => ci >= this.nCat ? this.modelTotKey.indexOf(this.colKeys[ci]) : -1;   // by key, not position: the user may have dragged value columns into another order
+        const mOf = (ci: number) => { const k = tix(ci), v = useM && k >= 0 && k < this.modelTot.length ? this.modelTot[k] : null; return typeof v === "number" ? v : null; };
         const allM = ms.every(ci => mOf(ci) !== null), lpart = part && !allM;
         const L = this.lefts(), tr = el("tr", "tot"), lab = el("td", "tl", lpart ? T("Msg_totalPartial", "Total (incomplete)") : T("Msg_total", "Total"));
         if (lpart) lab.title = T("Msg_totalPartialTip", "Data hit the Power BI limit, this total covers only the loaded rows");
@@ -1167,7 +1200,7 @@ export class Visual implements IVisual {
         const sums = rollUp(this.cols, this.rows, ms);
         ms.forEach((ci, k) => {
             const c = this.cols[ci], cell = el("td", "n"), mv = mOf(ci);
-            if (mv !== null) { cell.textContent = fmt(mv, totalFormat(c)); cell.title = T("Msg_totalModelTip", "Whole-data total from the measure in the Totals well") + (this.modelTotSrc[ci - this.nCat] ? " (" + this.modelTotSrc[ci - this.nCat] + ")" : "") + (this.vcTot.has(this.modelTotSrc[ci - this.nCat] || "") ? " " + T("Msg_totalVcTip", "Computed by a visual calculation, which slows queries on large data (Service, 1 million rows: page about 2 to 3 times slower). A measure in the Totals well is faster.") : ""); cell.classList.add("mtot"); }
+            if (mv !== null) { cell.textContent = fmt(mv, totalFormat(c)); cell.title = T("Msg_totalModelTip", "Whole-data total from the measure in the Totals well") + (this.modelTotSrc[tix(ci)] ? " (" + this.modelTotSrc[tix(ci)] + ")" : "") + (this.vcTot.has(this.modelTotSrc[tix(ci)] || "") ? " " + T("Msg_totalVcTip", "Computed by a visual calculation, which slows queries on large data (Service, 1 million rows: page about 2 to 3 times slower). A measure in the Totals well is faster.") : ""); cell.classList.add("mtot"); }
             else if (sums[k] === null && !c.roll) { cell.textContent = "–"; cell.title = T("Msg_naTotTip", "Cannot total here: {0} of each row does not add up to the whole table", c.agg || c.name); }
             else { cell.textContent = fmt(sums[k], totalFormat(c)); cell.title = cell.textContent; }
             const tv = mv !== null ? mv : sums[k]; this.paintTotCf(cell, ci, typeof tv === "number" ? tv : null);
@@ -1293,6 +1326,9 @@ export class Visual implements IVisual {
         // It used to be trusted, which set pagePushed = false; after the box was cleared nothing was sent and the cards stayed filtered.
         if (this.awaitC && canon !== this.awaitC && canon === this.awaitPrev && Date.now() - this.sendT < 30000) { this.dlog("H stale prev ignored"); return; }
         if (canonOf(jf, true) === this.jfNB && canon !== "none") { this.jfCanon = canon; return; }   // Differs from what was sent only by empty values (the host drops nulls): an echo.
+        // A row selection (TupleFilter) is matched against the rows: while a new set is still loading, the rows held are the old table, so wait for the complete set
+        // (remembering the filter now would make the complete update look unchanged, and the selection would never be drawn).
+        if (!force && this.loadSt === "loading") { const d0 = decodeFilters(jf); if (d0 && d0.kind === "tuple") return; }
         this.jfCanon = canon; this.jfNB = canonOf(jf, true);
         const d = decodeFilters(jf); this.jfDec = d; this.dlog(`H ${d ? d.kind : "none"} force=${force ? 1 : 0}`);
         if (!d) {
@@ -1335,7 +1371,7 @@ export class Visual implements IVisual {
         const sv = el("button", "mb pri", T("Msg_viewSave", "Save current layout"));
         const save = () => { if (!nm.value.trim() || !this.colKeys.length) return;
             if (viewsFull(this.views, nm.value)) { full.textContent = T("Msg_viewsFull", "{0} shortcuts is the limit. Delete one you no longer use first (× next to its name).", n0(VIEWS_MAX)); full.hidden = false; nm.focus(); return; }
-            this.saveViews(addView(this.views, nm.value, saveView(this.colKeys, this.view, this.groups, this.freeze, this.userW, this.hidden))); this.openViews(anchor); };
+            this.saveViews(addView(this.views, nm.value, saveView(this.colKeys, this.view, this.groups, this.freeze, this.userW, this.hidden, this.order))); this.openViews(anchor); };   // with the dragged column order, otherwise applying the shortcut resets it
         sv.addEventListener("click", (e) => { e.stopPropagation(); save(); });
         nm.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") save(); });
         const full = el("div", "note warn"); full.hidden = true; full.setAttribute("role", "status");
@@ -1477,8 +1513,8 @@ export class Visual implements IVisual {
         const cur = this.view.filters.get(ci), bigM = this.bigMode(); let inv = !cur || cur.has(NOT_KEY);
         const pick = new Set<string>(!cur ? ds.map(d => d.key) : cur.has(NOT_KEY) ? ds.map(d => d.key).filter(k => !cur.has(k)) : [...cur]);
         const btn = (t: string, f: () => void, cls = "mi") => { const b = el("button", cls, t); b.addEventListener("click", (e) => { e.stopPropagation(); f(); }); return b; };
-        m.append(btn(T("Msg_sortAsc", "Sort ascending (A→Z)"), () => { this.view.sorts = [{ col: ci, dir: 1 }]; this.closeMenu(); this.build(); this.refresh(); }),
-            btn(T("Msg_sortDesc", "Sort descending (Z→A)"), () => { this.view.sorts = [{ col: ci, dir: -1 }]; this.closeMenu(); this.build(); this.refresh(); }));
+        m.append(btn(T("Msg_sortAsc", "Sort ascending (A→Z)"), () => { this.view.sorts = [{ col: ci, dir: 1 }]; this.closeMenu(); this.sortChanged(); }),
+            btn(T("Msg_sortDesc", "Sort descending (Z→A)"), () => { this.view.sorts = [{ col: ci, dir: -1 }]; this.closeMenu(); this.sortChanged(); }));
         const csOwn = (this.view.cs?.get(ci) || "").trim() !== "", colorOwn = this.view.color?.f?.k === this.colKeys[ci];
         if (cur || csOwn || colorOwn) m.append(btn(T("Msg_clearColFilter", "Clear filter from {0}", c.name), () => {
             this.view.filters.delete(ci); this.view.cs?.delete(ci); if (colorOwn) this.setColor("f", null);
@@ -1666,7 +1702,7 @@ export class Visual implements IVisual {
         // Incomplete data that must send values from the loaded rows to the whole page (the condition cannot go to the model) must be reported, otherwise other visuals are silently missing rows.
         const partNote = this.loadSt === "limit" || this.loadSt === "partial" ? T("Msg_pageFromLoaded", "The page filter comes from the loaded rows and may be incomplete") : "";
         if (plan.kind === "basic" || plan.kind === "tuple") { this.pageNote.textContent = partNote || (plan.kind === "basic" && plan.values > SLOW_VALUES ? T("Msg_slowPush", "Sent {0} values to the page, other visuals may take a minute or more to update", n0(plan.values)) : ""); this.selRows = new Set(); this.pagePushed = true; this.applyJson(plan.filter); this.paintSel(); return; }
-        if (plan.kind === "empty") { this.pageNote.textContent = (partNote ? partNote + " , " : "") + T("Msg_pageEmpty", "No rows match, so the other visuals on this page are empty too"); this.selRows = new Set(); this.pagePushed = true; this.applyJson(plan.filter); this.paintSel(); return; }   // No matching row: the empty filter is still sent so other visuals go empty too.
+        if (plan.kind === "empty") { this.pageNote.textContent = (partNote ? partNote + "\u2003" : "") + T("Msg_pageEmpty", "No rows match, so the other visuals on this page are empty too"); this.selRows = new Set(); this.pagePushed = true; this.applyJson(plan.filter); this.paintSel(); return; }   // No matching row: the empty filter is still sent so other visuals go empty too.
         this.clearPush();
         this.pageNote.textContent = plan.kind === "over" ? (plan.reason === "values" ? T("Msg_valuesPush", "The filter on column {0} has more than {1} values, Power BI cannot accept it, so it is not sent to the page", plan.col !== undefined && this.cols[plan.col] ? this.cols[plan.col].name : "", n0(plan.cap)) : plan.reason === "incomplete" ? T("Msg_incompletePush", "Loaded data is incomplete, this search cannot be sent to the page") : T("Msg_overPush", "This search cannot be sent to the page (over {0} rows), filter by a column header instead", n0(plan.cap))) : plan.kind === "error" ? T("Msg_noTarget", "Cannot send the filter to the page (field has no column name)") : "";
     }

@@ -11,13 +11,16 @@ export interface EventsLike {
     renderingFailed(options: unknown, reason?: string): void;
 }
 
+/** Text of a thrown value that never throws itself (a value without toString, or whose toString throws, would otherwise escape the catch and skip the completion event). */
+export function reasonOf(e: unknown): string { try { return String(e); } catch { return "error"; } }
+
 export function runRendering(events: EventsLike, options: unknown, body: () => void): void {
     events.renderingStarted(options);
     let failure: string | null = null;
     try {
         body();
     } catch (e) {
-        failure = String(e);
+        failure = reasonOf(e);
     }
     if (failure !== null) events.renderingFailed(options, failure);
     else events.renderingFinished(options);
@@ -47,7 +50,7 @@ export function hasSegment(dv: { metadata?: { segment?: unknown } } | null | und
 export function runRenderingUntilComplete(events: EventsLike, options: unknown, body: () => boolean): "finished" | "failed" | "pending" {
     events.renderingStarted(options);
     let done = true, failure: string | null = null;
-    try { done = body(); } catch (e) { failure = String(e); }
+    try { done = body(); } catch (e) { failure = reasonOf(e); }
     if (failure !== null) { events.renderingFailed(options, failure); return "failed"; }
     if (!done) return "pending";
     events.renderingFinished(options); return "finished";

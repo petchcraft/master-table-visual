@@ -89,6 +89,18 @@ export type PagePlan =
 export interface PlanOpts { complete?: boolean; basicMax?: number; tupleCap?: number; noCover?: boolean; listMax?: number }
 
 /** Values to put in the Basic filter of column c, for each distinct value k where ok(k) holds (blank = null, plus the empty string if the column has one; date = ISO of every real time sharing the same key) */
+/** Filter values of every key in a tick set: loaded values through valuesOf (blank = null, date = ISO of the real time), plus keys that are not in the loaded rows
+ *  (pasted in the menu, or dropped from the load by another filter) decoded with rawOfKey so the model looks them up in the whole data. NOT_KEY itself is skipped. */
+function setValues(cols: Col[], idx: SearchIndex, c: number, set: ReadonlySet<string>): Cell[] {
+    const u = idx.colIx(c).u, vals = valuesOf(cols, idx, c, k => set.has(key(u[k])));
+    const have = new Set<string>(); for (let k = 0; k < u.length; k++) have.add(key(u[k]));
+    for (const k of set) {
+        if (k === NOT_KEY || have.has(k)) continue;
+        const r = rawOfKey(k); if (r === undefined) continue;
+        vals.push(r instanceof Date ? r.toISOString() : r as Cell);
+    }
+    return vals;
+}
 function valuesOf(cols: Col[], idx: SearchIndex, c: number, ok: (k: number) => boolean): Cell[] {
     const ci = idx.colIx(c), vals: Cell[] = []; let blank = false, hasDate = false;
     for (let k = 0; k < ci.u.length; k++) {
@@ -152,6 +164,8 @@ export function planPageFilter(cols: Col[], nCat: number, colKeys: ReadonlyArray
         const tg = parseTarget(colKeys[ci] || ""); if (!tg) return { kind: "error", why: "target of column " + ci };
         const u = idx.colIx(ci).u, selected = (k: number) => passKey(set, key(u[k]));
         let nSel = 0, nOth = 0, othBlank = false; for (let k = 0; k < u.length; k++) { if (selected(k)) nSel++; else { nOth++; if (key(u[k]) === "\u0000") othBlank = true; } }
+        // Exclusion set (select-all then untick) on incomplete data: what the user excluded is known exactly, so send NotIn of it; an In of the loaded values would drop every value not loaded yet from the other visuals
+        if (!complete && set.has(NOT_KEY)) { const ex = setValues(cols, idx, ci, set); if (!ex.length) continue; if (ex.length <= basicMax) { hdr.set(ci, basicFilter(tg, ex, "NotIn")); hv += ex.length; continue; } }
         if (nSel === 0) return empty();   // the selected values no longer exist in the data, so there is nothing to send (never send empty values)
         if (complete && nOth > 0 && nOth < nSel && !othBlank) { const vals = valuesOf(cols, idx, ci, k => !selected(k)); if (vals.length && vals.length <= basicMax) { hdr.set(ci, basicFilter(tg, vals, "NotIn")); hv += vals.length; continue; } }
         if (nOth === 0 && complete && !hasSearch) continue;   // every value selected = no restriction
@@ -403,14 +417,7 @@ export function selfFiltersOf(cols: Col[], colKeys: ReadonlyArray<string>, v: Vi
         const col = cols[c], t = parseTarget(colKeys[c] || "");
         if (!col || col.isMeasure || !t || !set.size) continue;
         // An exclusion set (NOT_KEY) = NotIn of the values that were unticked; a normal set = In of the ticked values
-        const neg = set.has(NOT_KEY), u = idx.colIx(c).u, vals = valuesOf(cols, idx, c, k => set.has(key(u[k])));
-        // Values in the set that are not in the currently loaded rows (pasted in the menu, or dropped from the load by another filter) are sent as raw values of any type (text, number, date, blank, true/false) so the model looks them up in the whole data
-        const have = new Set<string>(); for (let k = 0; k < u.length; k++) have.add(key(u[k]));
-        for (const k of set) {
-            if (k === NOT_KEY || have.has(k)) continue;
-            const r = rawOfKey(k); if (r === undefined) continue;
-            vals.push(r instanceof Date ? r.toISOString() : r as Cell);
-        }
+        const neg = set.has(NOT_KEY), vals = setValues(cols, idx, c, set);
         if (vals.length && vals.length <= BASIC_MAX) out.push(basicFilter(t, vals, neg ? "NotIn" : "In"));
     }
     return out;

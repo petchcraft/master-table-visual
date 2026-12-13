@@ -27,7 +27,14 @@ Privacy: https://petchcraft.github.io/master-table/privacy.html
 |---|---|
 | Rows | Columns to show and filter (text, numbers, dates) |
 | Values | Measures or numeric columns |
-| Totals (whole data) | Optional measures that give whole-data totals, for example `CALCULATE([Amount], ALLSELECTED(Table))`, in the same order as Values. The total row uses them instead of adding up the loaded rows |
+| Totals (whole data) | Optional measures that give whole-data totals, for example `CALCULATE([Amount], ALLSELECTED(Table))`. Each one is matched to the value column with the same name once words such as Total, All or Sum of are removed ("Total Amount" goes with "Sum of Amount"); with no name match at all they follow the order of Values. The total row uses them instead of adding up the loaded rows. A measure placed in both Values and Totals stays a value column |
+
+## Known limitations
+
+- **Export to PDF or PowerPoint, and email subscriptions.** Power BI draws custom visuals in these outputs only when they are certified. Until Master Table is certified it appears there as an empty or error box.
+- **Totals from visual calculations.** A visual calculation in Values whose name has a total word (Total, All, รวม) is used as the total row only when every loaded row has the same value. With a single row loaded, an ordinary measure named like that can be taken as a total until more rows load.
+- **The same measure in Values and in Totals.** Power BI sends it once, so it is shown as a value column and its Total cell shows – . Put a separate total measure in Totals, for example `CALCULATE([Amount], ALLSELECTED('Table'))`.
+- **While a slow DirectQuery query runs.** Power BI Desktop sends the visual no field list until the first rows arrive, so the table can show its start page ("Drag columns into Rows") for that time even though fields are bound. When the field list does arrive first, the table says it is waiting for data from the model.
 
 ## Build
 

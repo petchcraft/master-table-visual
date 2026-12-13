@@ -14,11 +14,11 @@
  *  - Anything else is a real data change (other filter refresh, highlight, rows added, deleted or inserted). Use the host data ("host").
  */
 // A measure column's identity is one value for the whole column (not per row), so only array fields are joined
-export interface ChainCol { values: unknown[]; identity?: unknown; highlights?: unknown[] | null; objects?: unknown }
+export interface ChainCol { values: unknown[]; identity?: unknown; highlights?: unknown[] | null; objects?: unknown; formats?: unknown[]; source?: unknown }
 export interface ChainOut<C, V> { cats: C[]; vals: V[]; n: number; complete: boolean; how: "host" | "keep" | "fix" | "acc" }   // acc = the visual accumulates the segments itself, one at a time
 interface Best<C, V> { cats: C[]; vals: V[]; n: number; complete: boolean; shape: string }
 
-const PER_ROW = ["values", "identity", "highlights", "objects"] as const;
+const PER_ROW = ["values", "identity", "highlights", "objects", "formats"] as const;   // formats = per-row format strings of a dynamic format measure (tableview)
 
 function eq(a: unknown, b: unknown): boolean {
     if (a === b) return true;
@@ -59,14 +59,14 @@ export class ChainGuard<C extends ChainCol = ChainCol, V extends ChainCol = Chai
     private best: Best<C, V> | null = null;
     private seen = new Set<number>();          // lengths this query's set has had (segment boundaries where a pending request may come back and append)
     private prev: { v0: unknown; n: number } | null = null;
-    private memo: { v0: unknown; n: number; seg: boolean; shape: string; out: ChainOut<C, V> } | null = null;
+    private memo: { v0: unknown; vr: unknown[]; n: number; seg: boolean; shape: string; out: ChainOut<C, V> } | null = null;
 
     /** cats, vals = columns from the host; seg = host has more segments; op = operationKind (1 = append); shape = columns in use (a change starts over) */
     feed(cats: C[], vals: V[], seg: boolean, op: number | undefined, shape: string): ChainOut<C, V> {
-        const v0 = cats[0].values, n = v0.length, m = this.memo;
-        if (m && m.v0 === v0 && m.n === n && m.seg === seg && m.shape === shape) return m.out;
+        const v0 = cats[0].values, n = v0.length, m = this.memo, vr = vals.flatMap(v => [v.values, v.highlights]);   // measure arrays too: a cross-highlight or new values can come with the same category array
+        if (m && m.v0 === v0 && m.n === n && m.seg === seg && m.shape === shape && m.vr.length === vr.length && m.vr.every((x, i) => x === vr[i])) return m.out;
         const out = this.decide(cats, vals, n, seg, op, shape);
-        this.prev = { v0, n }; this.memo = { v0, n, seg, shape, out };
+        this.prev = { v0, n }; this.memo = { v0, vr, n, seg, shape, out };
         return out;
     }
 
@@ -79,7 +79,7 @@ export class ChainGuard<C extends ChainCol = ChainCol, V extends ChainCol = Chai
         const d = start >= lim ? -1 : firstDiff(f, b, start, lim);
         if (d < 0) {
             if (n >= b.n) { this.adopt(cats, vals, n, !seg, shape, false); return host(); }
-            if (seg) { this.seen.add(n); return this.keep(); }
+            if (seg) { this.seen.add(n); return this.keep(cats, vals); }
             this.adopt(cats, vals, n, true, shape, false); return host();   // host says complete but shorter = trailing rows were really deleted
         }
         // Differs at row d: check only when d is a segment boundary (the part just appended, or a length seen before)
@@ -87,7 +87,7 @@ export class ChainGuard<C extends ChainCol = ChainCol, V extends ChainCol = Chai
         if (d > 0 && ((d === start && start > 0) || this.seen.has(d))) {
             const len = n - d, Ks = [...this.seen].filter(K => K > d).sort((x, y) => x - y);
             for (const K of Ks) {
-                if (K < b.n && K + len <= b.n && rowsEq(f, d, b, K, len)) { this.seen.add(n); return this.keep(); }
+                if (K < b.n && K + len <= b.n && rowsEq(f, d, b, K, len)) { this.seen.add(n); return this.keep(cats, vals); }
                 if (K === b.n && !b.complete && this.noneIn(f, d, n, b)) {
                     const fc = cats.map((c, k) => joinCol(b.cats[k], b.n, c, d, n)), fv = vals.map((v, k) => joinCol(b.vals[k], b.n, v, d, n)), fn = b.n + len;
                     this.adopt(fc, fv, fn, !seg, shape, false);
@@ -98,10 +98,16 @@ export class ChainGuard<C extends ChainCol = ChainCol, V extends ChainCol = Chai
         this.adopt(cats, vals, n, !seg, shape, true); return host();
     }
 
-    private keep(): ChainOut<C, V> {
+    private keep(cats: C[], vals: V[]): ChainOut<C, V> {
         const b = this.best!;
         // The old set's arrays can be longer than n if the host appends in place later: trim to the confirmed length
         if (b.cats[0].values.length !== b.n) { b.cats = b.cats.map(c => cutCol(c, b.n)); b.vals = b.vals.map(v => cutCol(v, b.n)); }
+        // Rows come from best, column metadata from the host's current columns: a renamed field or a changed model format keeps the same rows (same shape) and must still show
+        // Compared by what is shown (name, format), not by object: the host builds new metadata objects on every update, and swapping them in each time would rebuild the table for nothing
+        const sig = (x: unknown) => { const o = x as { displayName?: unknown; format?: unknown } | null; return o && typeof o === "object" ? String(o.displayName) + "\u0001" + String(o.format) : String(x); };
+        const diff = (c: ChainCol, d: ChainCol | undefined) => !!d && sig(c.source) !== sig(d.source);
+        const meta = <T extends ChainCol>(old: T[], cur: T[]) => old.some((c, k) => diff(c, cur[k])) ? old.map((c, k) => diff(c, cur[k]) ? { ...c, source: cur[k].source } : c) : old;
+        b.cats = meta(b.cats, cats); b.vals = meta(b.vals, vals);
         return { cats: b.cats, vals: b.vals, n: b.n, complete: b.complete, how: "keep" };
     }
     private noneIn(f: Rows, from: number, to: number, b: Best<C, V>): boolean {
