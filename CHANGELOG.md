@@ -2,6 +2,9 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.78
+- destroy(): when Power BI removes the visual, pending timers are cancelled so the removed visual and its rows are freed at once (the rendering watchdog held them for 15 s); a view change still waiting to be saved is saved immediately
+
 ## 0.9.20.77
 - Wide tables (more than 60 columns) draw only the columns on screen, plus frozen ones and a few either side; spacer cells stand in for the rest. Measured before: 300 columns took 70 ms per scroll step and 2,000 columns 3.9 s per sort
 - Total row and group headers with more than 1,000 text columns: the label no longer pushes the totals under the wrong columns (a cell spans at most 1,000 columns)

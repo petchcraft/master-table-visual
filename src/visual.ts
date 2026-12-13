@@ -210,6 +210,14 @@ export class Visual implements IVisual {
         }
     }
 
+    /** Called by the host when the visual is removed. Pending timers hold the visual and the last update's rows (the rendering watchdog for 15 s),
+     *  so cancel them and let the removed visual be freed at once; a change the user made in the last moment is saved now instead of being dropped. */
+    public destroy() {
+        clearTimeout(this.wd); clearTimeout(this.rTimer); clearTimeout(this.csTimer); clearTimeout(this.sortTimer);
+        this.pbCancel?.(); this.pbCancel = null;
+        if (this.saveTimer) { clearTimeout(this.saveTimer); try { this.saveNow(); } catch (e) { this.dlog(`destroy save ${String(e).slice(0, 60)}`); } }
+    }
+
     public update(o: VisualUpdateOptions) {
         // renderingStarted fires on every update; renderingFinished fires only when all data is drawn (pending segments do not fire it), so Performance Analyzer times correctly and PDF export knows rendering is complete.
         // If a pending chunk never gets a following update, a watchdog fires renderingFinished after 15 s so the host does not wait forever; any new update cancels the previous watchdog.
@@ -936,14 +944,16 @@ export class Visual implements IVisual {
     private persist() {
         if (!this.colKeys.length) return;
         clearTimeout(this.saveTimer);
-        this.saveTimer = window.setTimeout(() => {
-            const j = saveView(this.colKeys, this.view, this.groups, this.freeze, this.userW, this.hidden, this.order);
-            if (j === this.lastJson) return;
-            this.dlog(`P ${j.length}:${(/"search":"([^"]*)"/.exec(j)?.[1] ?? "")}`);
-            this.lastJson = j; this.remember(j); this.mineState.add(j); this.stAck = false;
-            this.host.persistProperties({ merge: [{ objectName: "mtState", selector: null, properties: { json: j } }] });
-            this.lsWrite();
-        }, 600);
+        this.saveTimer = window.setTimeout(() => this.saveNow(), 600);
+    }
+    private saveNow() {
+        this.saveTimer = 0;
+        const j = saveView(this.colKeys, this.view, this.groups, this.freeze, this.userW, this.hidden, this.order);
+        if (j === this.lastJson) return;
+        this.dlog(`P ${j.length}:${(/"search":"([^"]*)"/.exec(j)?.[1] ?? "")}`);
+        this.lastJson = j; this.remember(j); this.mineState.add(j); this.stAck = false;
+        this.host.persistProperties({ merge: [{ objectName: "mtState", selector: null, properties: { json: j } }] });
+        this.lsWrite();
     }
 
     /** Draw only the rows on screen plus a buffer; frozen columns use sticky left from the fixed widths.
