@@ -2,6 +2,9 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.81
+- Measures with a dynamic format string (a measure format expression or a calculation group item) now show their formatted value, e.g. 10.0% instead of 0.1. The host sends one extra unnamed column after every measure that holds each row's format string; it used to appear as an empty-named column of format text, and clicking a row failed with "Cannot send the filter to the page". The format column is now read as the measure's per-row format and is no longer shown. Totals use the shared row format, else the column format, else the most common row format. Search across the table matches the formatted text.
+
 ## 0.9.20.80
 - The first mouse click on a row selects it. The table box took focus on mousedown and its keyboard-focus handler redrew every row, so the row under the pointer was replaced and the browser sent no click (seen on Power BI Service: the first click did nothing, the second one selected). Focus that arrives while a mouse or touch press is held down no longer redraws; Tab still puts the keyboard row on the first row, also right after a click elsewhere in the visual
 - Source link: pbiviz.json gitHubUrl points to the public repository

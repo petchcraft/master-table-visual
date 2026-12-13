@@ -12,17 +12,21 @@
 import type powerbi from "powerbi-visuals-api";
 type Objs = (powerbi.DataViewObjects | undefined)[];
 export interface CatLike { source: powerbi.DataViewMetadataColumn; values: powerbi.PrimitiveValue[]; identity?: unknown[]; identityFields?: unknown[] }
-export interface ValLike { source: powerbi.DataViewMetadataColumn; values: powerbi.PrimitiveValue[]; objects?: Objs }
+export interface ValLike { source: powerbi.DataViewMetadataColumn; values: powerbi.PrimitiveValue[]; objects?: Objs; formats?: (string | null)[] }
 export interface Adapted { categories: CatLike[]; values: ValLike[]; n: number; how: "full" | "inc"; objRows: number; objFirst: string }
 const CACHE = new WeakMap<object, Adapted>();
 let last: { refs: powerbi.DataViewTableRow[]; cols: powerbi.DataViewMetadataColumn[]; out: Adapted } | null = null;
 const isValCol = (c: powerbi.DataViewMetadataColumn) => !!(c.roles && (c.roles.values || c.roles.totals));   // the totals role is also a value column; splitTotals separates it out
+/** Format column the host adds when any measure in the visual has a dynamic format string (measure format expression or calculation group item):
+ *  one extra table column right after every measure, with no queryName and no roles, holding that row's format string. It is not in metadata.columns.
+ *  It is attached to the measure before it as formats[i] and never shown as a column of its own. */
+const isFmtCol = (c: powerbi.DataViewMetadataColumn) => !c.queryName && !c.roles;
 /** The same set (same table object, same row count) returns the cached result */
 export function categoricalOfTable(t: powerbi.DataViewTable | undefined | null): Adapted | null {
     if (!t || !t.columns || !t.columns.length) return null;
     const rows = t.rows || [], n = rows.length, C = t.columns.length, cols = t.columns;
     const hit = CACHE.get(t); if (hit && hit.n === n) return hit;
-    const isVal = cols.map(isValCol);
+    const isFmt = cols.map(isFmtCol), isVal = cols.map((c, j) => !isFmt[j] && isValCol(c));
     // Can continue from the previous set when every column is the same and rows 0 to k-1 are the same objects
     let prev: Adapted | null = null;
     if (last && last.out.n > 0 && last.out.n <= n && last.cols.length === C && last.cols.every((c, j) => c.queryName === cols[j].queryName && isValCol(c) === isVal[j])) {
@@ -33,6 +37,11 @@ export function categoricalOfTable(t: powerbi.DataViewTable | undefined | null):
     const arrs: powerbi.PrimitiveValue[][] = new Array(C), obs: (Objs | null)[] = new Array(C).fill(null);
     let a = 0, b = 0, oc = prev ? prev.objRows : 0, of = prev ? prev.objFirst : "";
     for (let j = 0; j < C; j++) {
+        if (isFmt[j]) {   // the previous set kept this column as formats of the value column before it
+            const f = prev && b > 0 && isVal[j - 1] ? prev.values[b - 1].formats : undefined;
+            if (f) { const v = f.slice() as powerbi.PrimitiveValue[]; v.length = n; arrs[j] = v; } else arrs[j] = new Array<powerbi.PrimitiveValue>(n);
+            continue;
+        }
         const p = prev ? (isVal[j] ? prev.values[b++] : prev.categories[a++]) as { values: powerbi.PrimitiveValue[]; objects?: Objs } : null;
         if (p) { const v = p.values.slice(); v.length = n; arrs[j] = v; if (p.objects) { const o = p.objects.slice(); o.length = n; obs[j] = o; } }
         else arrs[j] = new Array<powerbi.PrimitiveValue>(n);
@@ -46,6 +55,7 @@ export function categoricalOfTable(t: powerbi.DataViewTable | undefined | null):
     const categories: CatLike[] = [], values: ValLike[] = [];
     cols.forEach((col, j) => {
         const o = obs[j];
+        if (isFmt[j]) { if (j > 0 && isVal[j - 1] && values.length) values[values.length - 1].formats = arrs[j].map(x => (typeof x === "string" && x ? x : null)); return; }
         if (isVal[j]) values.push(o ? { source: col, values: arrs[j], objects: o } : { source: col, values: arrs[j] });
         else categories.push({ source: col, values: arrs[j], identity: t.identity as unknown[] | undefined, identityFields: t.identityFields as unknown[] | undefined });
     });

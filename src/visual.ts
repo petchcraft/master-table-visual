@@ -5,7 +5,7 @@
 // All cell text is set with textContent (never parsed as HTML). Pure logic lives in logic.ts, which has unit tests.
 import powerbi from "powerbi-visuals-api";
 import "./../style/visual.less";
-import { capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
+import { cellFormat, totalFormat, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
 import { runRenderingUntilComplete } from "./kit/host/rendering";
 import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
 import { initLocalization, T } from "./kit/i18n/i18n";
@@ -355,7 +355,7 @@ export class Visual implements IVisual {
         const qk = (k: { source: powerbi.DataViewMetadataColumn }) => k.source.queryName || k.source.displayName;
         cats = applyOrder<powerbi.DataViewCategoryColumn>(cats, qk, this.order); vals = applyOrder<powerbi.DataViewValueColumn>(vals, qk, this.order);
         const desc: ColDesc[] = [...cats.map(k => ({ meta: JSON.stringify([k.source.queryName, k.source.displayName, k.source.format, !!k.source.type?.dateTime, 0]), values: k.values as unknown[] })),
-            ...vals.map(v => ({ meta: JSON.stringify([v.source.queryName, v.source.displayName, v.source.format, !!v.source.type?.dateTime, 1, v.source.expr, v.source.objects]), values: v.values as unknown[], hl: v.highlights as unknown[] | undefined, rowObjs: (v as { objects?: unknown[] }).objects }))];
+            ...vals.map(v => ({ meta: JSON.stringify([v.source.queryName, v.source.displayName, v.source.format, !!v.source.type?.dateTime, 1, v.source.expr, v.source.objects]), values: v.values as unknown[], hl: v.highlights as unknown[] | undefined, rowObjs: (v as { objects?: unknown[] }).objects, fm: (v as { formats?: unknown[] }).formats }))];
         // The per-chunk accumulator appends to the same array (same reference, longer), so the row count must be compared as well.
         if (this.snap && this.loadSt === this.lastFetch && !(saved && saved !== this.lastJson) && cats[0].values.length === this.n && sameColDescs(this.snap, desc)) {
             const w0 = this.widths; this.measure();
@@ -373,7 +373,7 @@ export class Visual implements IVisual {
         const kd = (src: powerbi.DataViewMetadataColumn): Col["kind"] => src.type?.dateTime ? "date" : src.type?.numeric || src.type?.integer ? "num" : src.type?.text ? "text" : undefined;
         const cols: Col[] = [...cats.map(k => ({ name: k.source.displayName, format: k.source.format, isMeasure: false, values: vs(k.source, k.values), kind: kd(k.source), url: !!k.source.type?.misc?.webUrl })),
             // Group totals can be computed locally only for Sum, Count, Min and Max of a column (judged from expr, not queryName). Model measures may not be additive, so a dash is shown instead.
-            ...vals.map(v => ({ name: v.source.displayName, format: v.source.format, isMeasure: true, values: vs(v.source, v.values), kind: kd(v.source), url: !!v.source.type?.misc?.webUrl, ...aggOf(v.source.expr, vs(v.source, v.values)) }))];
+            ...vals.map(v => ({ name: v.source.displayName, format: v.source.format, formats: (v as { formats?: (string | null)[] }).formats, isMeasure: true, values: vs(v.source, v.values), kind: kd(v.source), url: !!v.source.type?.misc?.webUrl, ...aggOf(v.source.expr, vs(v.source, v.values)) }))];
         const ck = [...cats.map(k => k.source.queryName || k.source.displayName), ...vals.map(v => v.source.queryName || v.source.displayName)];
         let keepScroll = !!this.snap;   // Data changed but the structure is the same (rows added by a new segment): keep the scroll position. Column structure changed or table state restored from storage: go back to the top.
         const colsChanged = ck.join("|") !== this.colKeys.join("|"), wasPagePushed = this.pagePushed;
@@ -570,7 +570,7 @@ export class Visual implements IVisual {
         // Measured rows: the first 300 plus the longest text of each column (widthSamples), otherwise long text deep in the data is clipped.
         const hw = (s: string) => { if (!cv) return s.length * fs * 0.66; cv.font = `600 ${fs}px ${ff}`; const r = cv.measureText(s).width; cv.font = `${fs}px ${ff}`; return r; };   // headers are drawn bold
         // Header room: 6 px left padding, right padding for the menu button with room for the chevron plus the sort arrow (a sorted header shows both, like Excel), a few px spare; reserved for every column so sorting does not squeeze the name against the button.
-        this.widths = this.cols.map(c => { let x = hw(c.name) + 20 + 3 * fs; for (const i of widthSamples(c.values.slice(0, this.n), 300)) x = Math.max(x, w(fmt(c.values[i], c.format)) + 16); return Math.round(Math.min(Math.max(x, 56), 320 * fs / 12)); });
+        this.widths = this.cols.map(c => { let x = hw(c.name) + 20 + 3 * fs; for (const i of widthSamples(c.values.slice(0, this.n), 300)) x = Math.max(x, w(fmt(c.values[i], cellFormat(c, i))) + 16); return Math.round(Math.min(Math.max(x, 56), 320 * fs / 12)); });
         // A width the user set by dragging (remembered in mtState) overrides the auto-measured one.
         this.widths = this.widths.map((x, i) => this.userW.get(this.colKeys[i]) ?? x);
     }
@@ -998,7 +998,7 @@ export class Visual implements IVisual {
             const ci = d, c = this.cols[ci], td = el("td"); if (c.isMeasure) td.classList.add("n"); if (this.cw.on) td.dataset.ci = String(ci);
             if (ci < this.fz) { td.classList.add("fz"); td.style.left = L[ci] + "px"; if (ci === this.fz - 1) td.classList.add("fzl"); }
             const v = this.hl && c.isMeasure && this.hlRow![i] ? this.hl[ci - this.nCat][i] : c.values[i];
-            td.textContent = fmt(v, c.format);
+            td.textContent = fmt(v, cellFormat(c, i));
             // Data category Web URL is a link (only http and https, which launchUrl accepts; javascript: and other text is shown as plain text); on click onBodyClick calls host.launchUrl.
             if (c.url && typeof v === "string" && /^https?:\/\//i.test(v)) { const a = el("span", "lnk", td.textContent); a.setAttribute("role", "link"); a.dataset.u = v; a.title = v; td.replaceChildren(a); }
             // High contrast mode does not paint cells (system colors are used), so conditional information used to vanish entirely; a thick border is used instead of color. Constant per-column colors do not count (they do not distinguish rows).
@@ -1069,11 +1069,11 @@ export class Visual implements IVisual {
             let items: powerbi.extensibility.VisualTooltipDataItem[], ids: ISelectionId[];
             if (it.g) {
                 items = [{ displayName: this.cols[this.groups[it.level]].name, value: it.label }, { displayName: T("Msg_tipRows", "Rows"), value: n0(it.count) }];
-                let k = 0; this.cols.forEach(c => { if (!c.isMeasure) return; const s = it.sums[k++]; if (s !== null) items.push({ displayName: c.name, value: fmt(s, c.format) }); });
+                let k = 0; this.cols.forEach(c => { if (!c.isMeasure) return; const s = it.sums[k++]; if (s !== null) items.push({ displayName: c.name, value: fmt(s, totalFormat(c)) }); });
                 ids = it.rows.slice(0, 1000).map(x => this.idAt(x));
             } else {
                 const i = (it as { g: false; i: number }).i;
-                items = this.cols.map(c => ({ displayName: c.name, value: fmt(c.values[i], c.format) }));
+                items = this.cols.map(c => ({ displayName: c.name, value: fmt(c.values[i], cellFormat(c, i)) }));
                 ids = [this.idAt(i)];
             }
             ts.show({ coordinates: [ev.clientX, ev.clientY], isTouchEvent: false, dataItems: items, identities: ids });
@@ -1150,9 +1150,9 @@ export class Visual implements IVisual {
         const sums = rollUp(this.cols, this.rows, ms);
         ms.forEach((ci, k) => {
             const c = this.cols[ci], cell = el("td", "n"), mv = mOf(ci);
-            if (mv !== null) { cell.textContent = fmt(mv, c.format); cell.title = T("Msg_totalModelTip", "Whole-data total from the measure in the Totals well") + (this.modelTotSrc[ci - this.nCat] ? " (" + this.modelTotSrc[ci - this.nCat] + ")" : "") + (this.vcTot.has(this.modelTotSrc[ci - this.nCat] || "") ? " " + T("Msg_totalVcTip", "Computed by a visual calculation, which slows queries on large data (Service, 1 million rows: page about 2 to 3 times slower). A measure in the Totals well is faster.") : ""); cell.classList.add("mtot"); }
+            if (mv !== null) { cell.textContent = fmt(mv, totalFormat(c)); cell.title = T("Msg_totalModelTip", "Whole-data total from the measure in the Totals well") + (this.modelTotSrc[ci - this.nCat] ? " (" + this.modelTotSrc[ci - this.nCat] + ")" : "") + (this.vcTot.has(this.modelTotSrc[ci - this.nCat] || "") ? " " + T("Msg_totalVcTip", "Computed by a visual calculation, which slows queries on large data (Service, 1 million rows: page about 2 to 3 times slower). A measure in the Totals well is faster.") : ""); cell.classList.add("mtot"); }
             else if (sums[k] === null && !c.roll) { cell.textContent = "–"; cell.title = T("Msg_naTotTip", "Cannot total here: {0} of each row does not add up to the whole table", c.agg || c.name); }
-            else { cell.textContent = fmt(sums[k], c.format); cell.title = cell.textContent; }
+            else { cell.textContent = fmt(sums[k], totalFormat(c)); cell.title = cell.textContent; }
             tr.appendChild(cell);
         });
         this.tfoot.replaceChildren(tr);
@@ -1171,7 +1171,7 @@ export class Visual implements IVisual {
             if (!c.isMeasure) return;
             const s = it.sums[k++], cell = el("td", "n");
             if (s === null && !c.roll) { cell.textContent = "–"; cell.title = T("Msg_naTip", "Group total not available: adding up {0} of each row does not give the group value", c.agg || T("Msg_modelMeasure", "the model measure")); cell.classList.add("na"); }
-            else { cell.textContent = fmt(s, c.format); cell.title = cell.textContent; }
+            else { cell.textContent = fmt(s, totalFormat(c)); cell.title = cell.textContent; }
             tr.appendChild(cell); void ci;
         });
         tr.dataset.g = String(r);

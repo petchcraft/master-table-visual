@@ -6,7 +6,7 @@ export type Prim = string | number | boolean | Date | null | undefined;
  *  sum (Sum, Count), min (Minimum, Earliest), max (Maximum, Latest).
  *  No roll means the total cannot be derived on the client (Average, Median, Count distinct, model measures) and the UI shows a dash. */
 export type Roll = "sum" | "min" | "max";
-export interface Col { name: string; format?: string; isMeasure: boolean; values: Prim[]; roll?: Roll; agg?: string; kind?: ColKind; url?: boolean; }   // url: data category is Web URL (type.misc.webUrl). kind: column type declared by Power BI, used when no non-empty value exists to inspect. agg: aggregation name shown in the UI.
+export interface Col { name: string; format?: string; isMeasure: boolean; values: Prim[]; roll?: Roll; agg?: string; kind?: ColKind; url?: boolean; formats?: ReadonlyArray<string | null | undefined>; }   // url: data category is Web URL (type.misc.webUrl). kind: column type declared by Power BI, used when no non-empty value exists to inspect. agg: aggregation name shown in the UI.
 
 /** Aggregation kind decoded from the expr the host sends with a column (expr kind 4 = aggregation; func matches the Function enum in PBIR).
  *  Do not infer it from queryName: Desktop can switch Sum to Average while queryName stays Sum(...).
@@ -190,7 +190,7 @@ export function sameValues(a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>)
 }
 
 /** Description of one host data column: meta = all non-value text (queryName, format, expr kind, column colors); values and hl (highlights) as sent; rowObjs = per-row color rules (fx). */
-export interface ColDesc { meta: string; values: ReadonlyArray<unknown>; hl?: ReadonlyArray<unknown>; rowObjs?: ReadonlyArray<unknown>; }
+export interface ColDesc { meta: string; values: ReadonlyArray<unknown>; hl?: ReadonlyArray<unknown>; rowObjs?: ReadonlyArray<unknown>; fm?: ReadonlyArray<unknown>; }
 /** Are two rounds of data identical in everything that affects table drawing (values, highlights, per-row colors, and each column's meta)? */
 export function sameColDescs(a: ReadonlyArray<ColDesc>, b: ReadonlyArray<ColDesc>): boolean {
     if (a.length !== b.length) return false;
@@ -198,6 +198,7 @@ export function sameColDescs(a: ReadonlyArray<ColDesc>, b: ReadonlyArray<ColDesc
         const x = a[i], y = b[i];
         if (x.meta !== y.meta || !sameValues(x.values, y.values)) return false;
         if ((x.hl === undefined) !== (y.hl === undefined) || (x.hl && y.hl && !sameValues(x.hl, y.hl))) return false;
+        if ((x.fm === undefined) !== (y.fm === undefined) || (x.fm && y.fm && !sameValues(x.fm, y.fm))) return false;   // dynamic format strings per row
         if ((x.rowObjs === undefined) !== (y.rowObjs === undefined)) return false;
         if (x.rowObjs && y.rowObjs && x.rowObjs !== y.rowObjs && JSON.stringify(x.rowObjs) !== JSON.stringify(y.rowObjs)) return false;
     }
@@ -205,6 +206,21 @@ export function sameColDescs(a: ReadonlyArray<ColDesc>, b: ReadonlyArray<ColDesc
 }
 
 /** Cell display text. Dates use local time as dd/mm/yyyy (not UTC, to avoid the day shifting back); empty is "" (distinct from 0). */
+/** Format string of row i: the row's dynamic format string (formats, from the host's format column) when there is one, else the column format. */
+export function cellFormat(c: Pick<Col, "format" | "formats">, i: number): string | undefined {
+    const f = c.formats ? c.formats[i] : null;
+    return f ? f : c.format;
+}
+/** Format string of a locally computed total: the row format when every row shares one, else the column format, else the most common row format. */
+export function totalFormat(c: Pick<Col, "format" | "formats">): string | undefined {
+    const fs = c.formats; if (!fs || !fs.length) return c.format;
+    const cnt = new Map<string, number>(); for (const f of fs) if (f) cnt.set(f, (cnt.get(f) || 0) + 1);
+    if (cnt.size === 1) return [...cnt.keys()][0];
+    if (c.format) return c.format;
+    let best: string | undefined, bn = 0; for (const [f, k] of cnt) if (k > bn) { best = f; bn = k; }
+    return best;
+}
+
 export function fmt(v: Prim, format?: string): string {
     if (v === null || v === undefined) return "";
     if (typeof v === "number" && isNaN(v)) return "NaN";   // defensive in case the host changes: Desktop currently sends NaN and Infinity of a measure as null. Microsoft's table shows NaN/Infinity, but this visual can only show empty
@@ -821,7 +837,7 @@ export function visibleRows(cols: Col[], n: number, v: View, idx?: SearchIndex):
         else {
             const folded = new Map<string, string>();   // labels repeat heavily: fold each once per search
             const fold = (t: string): string => { let r = folded.get(t); if (r === undefined) { r = foldText(t, true); folded.set(t, r); } return r; };
-            some = (i: number) => cols.some(c => fold(fmt(c.values[i], c.format)).includes(q));
+            some = (i: number) => cols.some(c => fold(fmt(c.values[i], cellFormat(c, i))).includes(q));
         }
     }
     const ccs = colConds(cols, v);
