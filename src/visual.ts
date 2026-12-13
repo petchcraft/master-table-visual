@@ -77,7 +77,7 @@ export class Visual implements IVisual {
     private selRows = new Set<number>(); private jfCanon = "none"; private jfNB = "none"; private jfDec: ReturnType<typeof decodeFilters> = null; private sent = new Map<string, number>(); private sentEver = new Set<string>(); private sendT = 0; private awaitC = ""; private awaitPrev = "";
     // gen = data generation (bumped only when the data really changes); own = the set we sent to the host ourselves; rindex = row index used to match ids held by the host; sidx = folded-text search index; snap = previous data, kept for comparison.
     private gen = 0; private sidx: SearchIndex | null = null; private snap: ColDesc[] | null = null;
-    private fz = 0; private wd = 0; private lite = false; private pbCancel: (() => void) | null = null; private lastFetch = ""; private pagePushed = false; private scrollWant: [number, number] | null = null; private rTimer = 0;
+    private fz = 0; private wd = 0; private ptrDown = false; private lite = false; private pbCancel: (() => void) | null = null; private lastFetch = ""; private pagePushed = false; private scrollWant: [number, number] | null = null; private rTimer = 0;
     private lastJson = ""; private saveTimer = 0; private known = new Set<string>(); private stAck = false; private reSelf = false;
     // Request the next chunk only once per received chunk (per the fetchMoreData documentation). ChainGuard (chain.ts) prevents mixing data from different data sets.
     private fmCalls = 0; private lastDv: unknown = null; private lastN = -1; private chain = new ChainGuard<powerbi.DataViewCategoryColumn, powerbi.DataViewValueColumn>();
@@ -145,7 +145,9 @@ export class Visual implements IVisual {
         // Tooltip: shows the hovered row (position taken from the tr id set by paintKey); hidden when the pointer leaves the visual, on press, or on typing.
         this.wrap.addEventListener("mousemove", (e) => { const tr = (e.target as HTMLElement).closest("tr.r, tr.grp") as HTMLElement | null; if (tr && tr.id) this.showTip(Number(tr.id.slice(4)), e); else this.hideTip(); });
         this.root.addEventListener("mouseleave", () => this.hideTip());
-        this.root.addEventListener("pointerdown", () => { this.hideTip(); this.root.classList.remove("kbd"); }, true);   // a mouse or touch hides the keyboard focus ring
+        this.root.addEventListener("pointerdown", () => { this.ptrDown = true; this.hideTip(); this.root.classList.remove("kbd"); }, true);
+        const up = () => { this.ptrDown = false; };   // the press is over (focus from it has already happened, between pointerdown and pointerup)
+        this.root.addEventListener("pointerup", up, true); this.root.addEventListener("pointercancel", up, true); this.root.addEventListener("pointerleave", up);   // a mouse or touch hides the keyboard focus ring
         // While a column is being dragged, no text box takes the drop (the dragged column must not turn into search text).
         const noDrop = (e: DragEvent) => { if (this.dragKey && (e.target as HTMLElement)?.closest?.("input, textarea")) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; } };
         this.root.addEventListener("dragover", noDrop, true); this.root.addEventListener("drop", (e) => { noDrop(e); if (this.dragKey && (e.target as HTMLElement)?.closest?.("input, textarea")) e.stopPropagation(); }, true);
@@ -156,7 +158,9 @@ export class Visual implements IVisual {
         this.wrap.tabIndex = 0; this.wrap.setAttribute("role", "grid");
         this.wrap.setAttribute("aria-label", T("Msg_gridLabel", "Table. Arrow keys move between rows, Enter selects, Ctrl+Enter adds to selection, Esc clears"));
         this.wrap.addEventListener("keydown", (e) => { this.root.classList.add("kbd"); this.onKey(e); });   // the focus ring shows only for keyboard users
-        this.wrap.addEventListener("focus", () => { if (this.kr < 0 && this.items.length) { this.kr = 0; this.showKey(); } });
+        // Focus that comes from a mouse or touch press must not redraw the rows: the row under the pointer would be replaced between mousedown and mouseup,
+        // and the browser then sends no click (the first click on a row selected nothing). Only keyboard focus (Tab) puts the keyboard row on the first row.
+        this.wrap.addEventListener("focus", () => { if (this.ptrDown) return; if (this.kr < 0 && this.items.length) { this.kr = 0; this.showKey(); } });
     }
 
     public getFormattingModel(): powerbi.visuals.FormattingModel { return this.fss.buildFormattingModel(this.settings); }

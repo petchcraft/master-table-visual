@@ -2,6 +2,10 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.80
+- The first mouse click on a row selects it. The table box took focus on mousedown and its keyboard-focus handler redrew every row, so the row under the pointer was replaced and the browser sent no click (seen on Power BI Service: the first click did nothing, the second one selected). Focus that arrives while a mouse or touch press is held down no longer redraws; Tab still puts the keyboard row on the first row, also right after a click elsewhere in the visual
+- Source link: pbiviz.json gitHubUrl points to the public repository
+
 ## 0.9.20.78
 - destroy(): when Power BI removes the visual, pending timers are cancelled so the removed visual and its rows are freed at once (the rendering watchdog held them for 15 s); a view change still waiting to be saved is saved immediately
 
