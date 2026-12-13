@@ -5,7 +5,7 @@
 // All cell text is set with textContent (never parsed as HTML). Pure logic lives in logic.ts, which has unit tests.
 import powerbi from "powerbi-visuals-api";
 import "./../style/visual.less";
-import { cellFormat, totalFormat, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
+import { cellFormat, totalFormat, withFiltersOf, totalColor, colorSources, looksLikeColors, fieldColor, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
 import { runRenderingUntilComplete } from "./kit/host/rendering";
 import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
 import { initLocalization, T } from "./kit/i18n/i18n";
@@ -22,6 +22,8 @@ import VisualUpdateOptions = powerbi.extensibility.visual.VisualUpdateOptions;
 import ISelectionManager = powerbi.extensibility.ISelectionManager;
 import ISelectionId = powerbi.visuals.ISelectionId;
 import IVisualHost = powerbi.extensibility.visual.IVisualHost;
+/** Visual version, written in the first diagnostic line (kept equal to pbiviz.json by tests/version.test.mjs). */
+const MT_VER = "0.9.20.91";
 
 const RENDER_WATCHDOG_MS = 15000, PREBUILD_MIN_ROWS = 20000, PREBUILD_MAX_BYTES = 200 * 1024 * 1024, BUF = 12, SEARCH_MS = 200, SEARCH_DEBOUNCE_MIN = 3000, CSV_MAX_CHARS = 30 * 1048576;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {
@@ -99,7 +101,7 @@ export class Visual implements IVisual {
     // Read mode on Service: table state, color rules and views are remembered in the viewer's browser (local storage API v2). rep* holds the report's own values (not written by us); a non-null ls* overrides the report's.
     private ls: powerbi.extensibility.IVisualLocalStorageV2Service | null = null; private lsRec: { b?: string; s?: string; rb?: string; r?: string; vb?: string; v?: string } | null = null; private lsDone = false; private lsActive = false; private lsK = ""; private lsAsked = false;   // Typed to match the real API: remove() returns void, so chaining .catch on it throws on Service.
     private lsForce = ""; private lsRules: string | null = null; private lsViews: string | null = null; private repState = ""; private repRules = ""; private repViews = ""; private firstJ = ""; private mineState = new Set<string>(); private rulesSent = new Set<string>(); private lsBtn!: HTMLButtonElement;   // Opened read-only on Service (viewMode is View, not Desktop): persistProperties is not stored permanently. Load more on scroll: lazyN = number of rows that is enough (0 = first chunk of a new data set), lazySet = stop and wait for the user to scroll.
-    private cfRules = ""; private cfBad: string[] = []; private cfR: Array<{ bg: string[]; fg: string[] } | undefined> = []; private cfRuleList: ColorRule[] = [];   // Color rules evaluated by the visual itself (by overall column index).
+    private cfRules = ""; private cfBad: string[] = []; private cfR: Array<{ bg: string[]; fg: string[]; gbg?: boolean; gfg?: boolean } | undefined> = []; private cfRuleList: ColorRule[] = [];   // Color rules evaluated by the visual itself (by overall column index).
     private kr = -1; private cf: Array<{ bg: string[]; fg: string[] }> = []; private cfConst = new Map<string, { cb: string; cfc: string }>(); private cfConstJ = "[]";   // Row that currently has keyboard focus (position in items, not the data row number).
 
     constructor(o: VisualConstructorOptions) {
@@ -139,7 +141,7 @@ export class Visual implements IVisual {
         this.lsBtn = el("button", "more lsr", T("Msg_lsReset2", "Reset table")); this.lsBtn.title = T("Msg_lsResetTip", "Clear what you changed in this table (sort, hidden columns, widths, colors, shortcuts) and go back to how the report author set it"); this.lsBtn.addEventListener("click", (e) => { e.stopPropagation(); this.lsReset(); }); this.lsBtn.style.display = "none";
         this.bar.append(q, this.status, tg, vb, ex, this.pageNote, this.lsBtn, this.chips, this.gbar);
         this.lsStart();
-        this.dlog(`I start epoch=${this.dt0} nav=${Math.round(performance.timeOrigin)}`);   // Page-open time is split into visual code load and waiting for data.
+        this.dlog(`I start v=${MT_VER} epoch=${this.dt0} nav=${Math.round(performance.timeOrigin)}`);   // Page-open time is split into visual code load and waiting for data.
         this.wrap = el("div", "wrap"); this.root.appendChild(this.wrap);
         this.wrap.addEventListener("scroll", () => { this.hideTip(); if (this.cw.on && this.colWinMoved()) this.repaintCols(); else this.paintBody(false); if (this.lazySet && performance.now() - this.lazyAt > 300 && this.wrap.scrollTop + this.wrap.clientHeight * 3 >= this.wrap.scrollHeight) this.loadMore(); });
         // Tooltip: shows the hovered row (position taken from the tr id set by paintKey); hidden when the pointer leaves the visual, on press, or on typing.
@@ -193,7 +195,7 @@ export class Visual implements IVisual {
         if (this.cfIcon !== k.cfIcon) { this.cfIcon = k.cfIcon; if (this.table && this.cols.length) this.paintBody(true); }
         if (!this.rulesSent.has(k.cfRules)) this.repRules = k.cfRules;
         const effR = this.lsRules ?? k.cfRules;
-        if (this.cfRules !== effR) { this.cfRules = effR; if (this.table && this.cols.length) { this.calcRules(); if (this.view.color) this.refresh(); else { this.paintBody(true); this.paintStatus(); } } }   // A color filter or color sort is active: rows must be recomputed against the new rules.
+        if (this.cfRules !== effR) { this.cfRules = effR; if (this.table && this.cols.length) this.rulesChanged(); }   // A color filter or color sort is active: rows must be recomputed against the new rules.
         if (JSON.stringify(bk) !== JSON.stringify(this.bars)) { this.bars = bk; if (this.table && this.cols.length) { this.calcBars(); this.paintBody(true); } }
         // Search boxes under the column headers: closing them also clears all their text (an invisible filter must not linger).
         if (this.requireF !== k.requireFilter) { this.requireF = k.requireFilter; if (this.cols.length) { if (this.requireF) this.reconcileSelf(); else this.pushSelf(); this.paintStatus(); } }
@@ -460,7 +462,7 @@ export class Visual implements IVisual {
     /** Fixed column widths (measured from the header plus a 300-row sample) so the table does not jitter during virtual scrolling. */
     /** Resize handle on the right edge of a column header: drag to resize (the table follows live), the width is remembered on release; double-click restores the auto-measured width. */
     private resizer(ci: number, col: HTMLElement): HTMLElement {
-        const rz = el("span", "rz"); rz.title = T("Msg_resizeTip", "Drag to resize, double-click to reset");
+        const rz = el("span", "rz"); rz.title = T("Msg_resizeTip", "Drag to resize, double-click to reset"); rz.setAttribute("aria-hidden", "true");   // Mouse-only handle: its tooltip must not join the header's spoken name.
         rz.addEventListener("click", (e) => e.stopPropagation());
         rz.addEventListener("pointerdown", (e) => {
             e.stopPropagation(); e.preventDefault();
@@ -528,6 +530,7 @@ export class Visual implements IVisual {
         const th = hb.closest("th"), lvOn = !!arrow && this.view.sorts.length > 1 && this.lvFits(i);
         if (lvOn) hb.querySelector(".srt")?.appendChild(el("span", "lv", String(si + 1)));
         th?.classList.toggle("wide", !!arrow); th?.classList.toggle("wlv", lvOn);
+        if (th) { if (si === 0) th.setAttribute("aria-sort", this.view.sorts[0].dir > 0 ? "ascending" : "descending"); else th.removeAttribute("aria-sort"); }   // ARIA allows one sorted header: the first sort level.
     }
     /** True when a header keeps its name clear of a button that holds chevron, arrow and level number: width minus left padding, the wider right padding (12 px + 3.5em) and the bold name. */
     private lvFits(i: number): boolean {
@@ -585,7 +588,9 @@ export class Visual implements IVisual {
 
     private lefts(): number[] { const out: number[] = []; let s = 0; for (let i = 0; i < this.cols.length; i++) { out.push(s); s += this.vw(i); } return out; }
     /** Visible width of each column (hidden = 0) and the table's total width. */
-    private vw(i: number): number { return this.hidden.has(this.colKeys[i]) ? 0 : (this.widths[i] || 0); }
+    private vw(i: number): number { return this.hidden.has(this.colKeys[i]) || this.cfSrc.has(i) ? 0 : (this.widths[i] || 0); }
+    /** Columns that only supply colors to "from" rules: drawn collapsed, like a field used only for conditional formatting. */
+    private cfSrc = new Set<number>();
     private tableW(): number { let s = 0; for (let i = 0; i < this.widths.length; i++) s += this.vw(i); return s; }
 
     /** Wide tables draw only the columns on screen (plus frozen ones and a few either side); the cells of the other columns are replaced by spacer cells that span them,
@@ -635,7 +640,7 @@ export class Visual implements IVisual {
         this.fz = this.effFreeze();
         this.table = el("table"); this.table.style.width = this.tableW() + "px";
         // Hidden = the whole column is collapsed with visibility:collapse on col (cells, header and total row; colSpan adjusts by itself).
-        const cg = el("colgroup"); this.widths.forEach((w, i) => { const c = el("col"); c.style.width = w + "px"; if (this.hidden.has(this.colKeys[i])) c.style.visibility = "collapse"; cg.appendChild(c); }); this.table.appendChild(cg);
+        const cg = el("colgroup"); this.widths.forEach((w, i) => { const c = el("col"); c.style.width = w + "px"; if (this.hidden.has(this.colKeys[i]) || this.cfSrc.has(i)) c.style.visibility = "collapse"; cg.appendChild(c); }); this.table.appendChild(cg);
         this.cw.on = this.cols.length > VCOL_MIN; if (this.cw.on) { const [a, b] = this.colWinFor(); this.cw.c0 = a; this.cw.c1 = b; }
         this.cg = cg; const L = this.lefts(), [tr, csr] = this.headRows(L), thead = this.table.createTHead(); thead.appendChild(tr);
         if (csr) thead.appendChild(csr);
@@ -652,7 +657,7 @@ export class Visual implements IVisual {
             const i = d, c = this.cols[i], th = el("th"); if (c.isMeasure) th.classList.add("n"); if (this.lightCols.has(this.colKeys[i])) th.classList.add("lt");
             if (i < this.fz) { th.classList.add("fz"); th.style.left = L[i] + "px"; if (i === this.fz - 1) th.classList.add("fzl"); }
             const lab = el("span", "lab", c.name); const s = this.view.sorts.findIndex(x => x.col === i);
-            th.appendChild(lab);
+            th.appendChild(lab); th.setAttribute("aria-label", c.name);   // Spoken name = column name only (the menu button inside keeps its own name); sort direction is aria-sort, set in markHb.
             th.title = (c.agg ? T("Msg_aggTip", "Aggregation: {0}", c.agg) + (c.roll ? "" : " " + T("Msg_noRoll", "(group totals cannot be added up)")) + "\n" : "") + T("Msg_sortTip", "Click to sort, Shift+click to sort by several columns");
             th.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest(".hb, .rz")) return; this.toggleSort(i, e.shiftKey); });
             th.appendChild(this.resizer(i, this.cg!.children[i] as HTMLElement));
@@ -767,6 +772,7 @@ export class Visual implements IVisual {
         const rc = this.cfR[ci]; if (!rc) return [];
         const all = Array.from({ length: this.n }, (_, i) => i), out: HTMLElement[] = [], k = this.colKeys[ci];
         for (const font of [false, true]) {
+            if (font ? rc.gfg : rc.gbg) continue;   // A color scale gives a different color to almost every row: nothing sensible to list.
             const tl = colorTally(rc, all, font), used = [...tl].filter(([c]) => c !== "").sort((a, b) => b[1] - a[1]);
             if (!used.length) continue;
             const opts = (tl.get("") || 0) > 0 ? [...used, ["", tl.get("") || 0] as [string, number]] : used;
@@ -881,7 +887,7 @@ export class Visual implements IVisual {
 
     /** Color rules from the Color rules field become per-column row colors; recomputed when the data or the rules change. */
     private calcRules() {
-        const r = parseColorRules(this.cfRules, this.cols); this.cfBad = r.bad; this.cfRuleList = r.rules;
+        const r = parseColorRules(this.cfRules, this.cols); this.cfBad = r.bad; this.cfRuleList = r.rules; this.cfSrc = new Set(colorSources(r.rules));
         this.cfR = r.rules.length ? ruleColors(r.rules, this.cols, this.n) : [];
         if (r.rules.length || r.bad.length) this.dlog(`R rules=${r.rules.length} bad=${r.bad.length}${r.bad.length ? " " + r.bad[0].slice(0, 60) : ""}`);
     }
@@ -1039,6 +1045,7 @@ export class Visual implements IVisual {
     /** Right-click: numeric cells send an id that includes the measure (so the host can offer Show data point as a table); other cells send the row id. A multi-row group header sends an empty id (showContextMenu accepts a single id, and sending the first row would silently filter to that row only). */
     private onBodyCtx(e: MouseEvent) {
         const tr = (e.target as HTMLElement).closest("tr"); if (!tr) return;
+        this.dlog(`X ctx ${tr.className.slice(0, 12)}`);
         if (tr.classList.contains("grp")) {
             const it = this.items[Number(tr.dataset.g)]; if (!it || !it.g) return;
             e.preventDefault(); e.stopPropagation();
@@ -1131,6 +1138,16 @@ export class Visual implements IVisual {
         e.preventDefault(); this.showKey();
     }
 
+    /** Color rules marked "totals" on a total cell (same look as a body cell: theme-adjusted fill, readable text, a dot when the dot switch is on, a border in high contrast). */
+    private paintTotCf(cell: HTMLElement, ci: number, v: number | null) {   // v: total shown in the cell (null = none)
+        if (!this.cfRuleList.some(r => r.tot)) return;
+        const tc = totalColor(this.cfRuleList, ci, v); if (!tc.bg && !tc.fg) return;
+        if (this.root.classList.contains("hc")) { cell.classList.add("cfhit"); return; }
+        const bgp = tc.bg ? themeFill(tc.bg, this.bgHex) : "";
+        const fgr = tc.fg ? ensureContrast(tc.fg, bgp && !this.cfIcon ? bgp : this.bgHex, this.fgHex) : bgp && !this.cfIcon ? readableOn(bgp) : "";
+        if (fgr) cell.style.color = fgr;
+        if (bgp) { if (this.cfIcon) { const d = el("span", "dot"); d.style.background = bgp; cell.prepend(d); } else cell.style.background = bgp; }
+    }
     /** Group header: the label cell spans all row columns (frozen left) plus the group total under each measure; clicking the arrow collapses or expands, clicking elsewhere selects every row of the group (Ctrl adds) and sends it to filter other visuals. */
     /** Total row at the end of the table (like Microsoft's table): sums only the rows visible after filter and search, using each column's aggregation; measures that cannot be summed show a dash; sticks to the bottom while scrolling. */
     private paintTotal() {
@@ -1153,6 +1170,7 @@ export class Visual implements IVisual {
             if (mv !== null) { cell.textContent = fmt(mv, totalFormat(c)); cell.title = T("Msg_totalModelTip", "Whole-data total from the measure in the Totals well") + (this.modelTotSrc[ci - this.nCat] ? " (" + this.modelTotSrc[ci - this.nCat] + ")" : "") + (this.vcTot.has(this.modelTotSrc[ci - this.nCat] || "") ? " " + T("Msg_totalVcTip", "Computed by a visual calculation, which slows queries on large data (Service, 1 million rows: page about 2 to 3 times slower). A measure in the Totals well is faster.") : ""); cell.classList.add("mtot"); }
             else if (sums[k] === null && !c.roll) { cell.textContent = "–"; cell.title = T("Msg_naTotTip", "Cannot total here: {0} of each row does not add up to the whole table", c.agg || c.name); }
             else { cell.textContent = fmt(sums[k], totalFormat(c)); cell.title = cell.textContent; }
+            const tv = mv !== null ? mv : sums[k]; this.paintTotCf(cell, ci, typeof tv === "number" ? tv : null);
             tr.appendChild(cell);
         });
         this.tfoot.replaceChildren(tr);
@@ -1355,20 +1373,22 @@ export class Visual implements IVisual {
         }
         const r = this.lsRec; if (!r || this.lsDone) return; this.lsDone = true;
         if (!this.ro || !this.ls) return;
-        const okS = r.b === this.repState && !!r.s, okR = r.rb === this.repRules && typeof r.r === "string", okV = r.vb === this.repViews && typeof r.v === "string";
+        const rs = r.s && this.sendToPage ? withFiltersOf(r.s, this.repState || this.firstJ) : r.s;   // Page-wide filters follow the report, not the browser.
+        const okS = r.b === this.repState && !!rs, okR = r.rb === this.repRules && typeof r.r === "string", okV = r.vb === this.repViews && typeof r.v === "string";
         this.dlog(`L try s${+okS} r${+okR} v${+okV}`);
         if (!okS && !okR && !okV) { this.lsRemove(); this.lsRec = null; return; }
         this.lsActive = true;
         if (okR) { this.lsRules = r.r!; this.cfRules = r.r!; this.calcRules(); }
         if (okV) { this.lsViews = r.v!; this.viewsJson = r.v!; this.views = parseViews(r.v!); }
         this.lsPaint();
-        if (okS && this.canonJ(r.s!) !== this.canonJ(this.repState || this.firstJ)) { this.lsForce = r.s!; this.snap = null; this.replay = true; this.render(this.lastO); }
+        if (okS && this.canonJ(rs!) !== this.canonJ(this.repState || this.firstJ)) { this.lsForce = rs!; this.snap = null; this.replay = true; this.render(this.lastO); }
         else { this.paintBody(true); this.paintStatus(); }
     }
     /** Read mode: write what differs from the report into the browser; identical to the report in everything = delete. */
     private lsWrite() {
         if (!this.ro || !this.ls || !this.colKeys.length || !this.lsK) return;
-        const base = this.canonJ(this.repState || this.firstJ), s = this.lastJson && this.canonJ(this.lastJson) !== base ? this.lastJson : "";
+        const rep = this.repState || this.firstJ, base = this.canonJ(rep), cur = this.lastJson && this.sendToPage ? withFiltersOf(this.lastJson, rep) : this.lastJson;
+        const s = cur && this.canonJ(cur) !== base ? cur : "";
         const r = this.cfRules !== this.repRules ? this.cfRules : undefined, v = this.viewsJson !== this.repViews ? this.viewsJson : undefined;
         if (!s && r === undefined && v === undefined) { if (this.lsActive || this.lsRec) { this.lsRemove(); this.lsRec = null; } this.lsActive = false; this.lsPaint(); return; }
         const rec = { b: this.repState, s, rb: this.repRules, r, vb: this.repViews, v }, d = JSON.stringify(rec);
@@ -1544,16 +1564,18 @@ export class Visual implements IVisual {
             const rs = rulesOfCol(this.cfRules, c.name);
             if (!rs.length) list.append(el("div", "note", T("Msg_cfNone", "No color rules for this column yet")));
             for (const r of rs) {
-                const row = el("div", "cfr"), sw = el("span", "sw"); sw.style.background = r.color || "transparent";
+                const row = el("div", "cfr"), sw = el("span", "sw"), fc = r.src ? this.srcColors(r.src) : [];
+                sw.style.background = fc.length > 1 ? "linear-gradient(90deg, " + fc.join(", ") + ")" : fc.length ? fc[0] : r.scale && r.scale.every(Boolean) ? "linear-gradient(90deg, " + r.scale.join(", ") + ")" : r.color || "transparent";
                 const x = btn("✕", () => { this.setRules(removeRule(this.cfRules, r.i)); draw(); }, "cfx"); x.title = T("Msg_cfDel", "Remove this rule");
                 row.append(sw, el("span", "cft", r.text), x); list.append(row);
             }
         };
         const q = el("input", "cfq"); q.type = "text"; q.placeholder = T("Msg_cfCondPh", "Condition, e.g. >=100 (empty = whole column)");
         const fl = el("label", "cff"), fb = el("input"); fb.type = "checkbox"; fl.append(fb, el("span", "", T("Msg_cfFont", "Color the text (unticked = background)")));
+        const tl = el("label", "cff"), tb = el("input"); tb.type = "checkbox"; tl.append(tb, el("span", "", T("Msg_cfTotals", "Also color the total row")));   // like Apply to: Values and totals
         const sws = el("div", "cfs");
         const add = (color: string) => {   // one click adds a rule with this color for the condition typed above
-            const t = ruleText(c.name, q.value, color, fb.checked), chk = t ? parseColorRules(t, this.cols) : null;
+            const t = ruleText(c.name, q.value, color, fb.checked, tb.checked), chk = t ? parseColorRules(t, this.cols) : null;
             if (!t || !chk || chk.bad.length || !chk.rules.length) { note.textContent = T("Msg_cfBadCond", "Condition not understood, use the same format as the boxes under the headers"); return; }
             this.setRules(addRule(this.cfRules, t)); q.value = ""; note.textContent = ""; draw(); paint();
         };
@@ -1574,13 +1596,45 @@ export class Visual implements IVisual {
             sws.replaceChildren(...SWATCHES.map(w => { const c0 = fg ? w.fg : w.bg; return sw(c0, T("Msg_sw" + w.name, w.name), shown(c0)); }), ...used.map(u => sw(u, u)), other);
         };
         fb.addEventListener("change", paint); paint();
-        m.append(list, q, fl, sws, custom, note, el("div", "note", T("Msg_cfWhere", "Rules are kept in Format > Conditional formatting > Color rules")));
+        // Color scale by value (like the fx gradient and Excel's color scales): numeric columns only; one click adds "<column>: scale <low> [<middle>] <high>".
+        const scl = el("div", "cfs cfsc");
+        if (colKindOf(c) === "num") {
+            scl.append(el("span", "cfl2", T("Msg_cfScale", "Color scale by value")));
+            for (const [nm, def, cs] of [["Msg_cfScaleGreen", "White to green", ["#FFFFFF", "#63BE7B"]], ["Msg_cfScaleBlue", "White to blue", ["#FFFFFF", "#5A8AC6"]], ["Msg_cfScaleRyg", "Red, yellow, green", ["#F8696B", "#FFEB84", "#63BE7B"]]] as Array<[string, string, string[]]>) {
+                const lab = T(nm, def), b = btn("", () => { this.setRules(addRule(this.cfRules, c.name + ": scale " + cs.join(" "))); note.textContent = ""; draw(); paint(); }, "sw swb scb");
+                b.style.background = "linear-gradient(90deg, " + cs.join(", ") + ")"; b.title = lab; b.setAttribute("aria-label", lab); scl.appendChild(b);
+            }
+        }
+        // Color from a field (like the fx Field value style): columns whose values are all colors, e.g. a measure returning "#D64550"; one click adds "<column>: [text] from <color column>" and the color column stops showing as a column.
+        const fromBox = el("div", "cfs cfsc");
+        const srcs = this.cols.map((x, k) => ({ x, k })).filter(o => o.k !== ci && looksLikeColors(o.x.values));
+        if (srcs.length) {
+            fromBox.append(el("span", "cfl2", T("Msg_cfFrom", "Color from a field")));
+            for (const o of srcs) fromBox.appendChild(btn(o.x.name, () => {
+                const t = ruleText(c.name, "", "", fb.checked, false, o.x.name);
+                if (!t) { note.textContent = T("Msg_cfBadCond", "Condition not understood, use the same format as the boxes under the headers"); return; }
+                this.setRules(addRule(this.cfRules, t)); note.textContent = ""; draw(); paint();
+            }, "mb"));
+        }
+        m.append(list, q, fl, ...(c.isMeasure ? [tl] : []), sws, custom, ...(scl.childNodes.length ? [scl] : []), ...(fromBox.childNodes.length ? [fromBox] : []), note, el("div", "note", T("Msg_cfWhere", "Rules are kept in Format > Conditional formatting > Color rules")));
         const foot = el("div", "mf"); foot.append(btn(T("Msg_back", "Back"), () => this.openMenu(ci, th), "mb"), btn(T("Msg_close", "Close"), () => this.closeMenu(), "mb")); m.append(foot);
         draw(); this.place(m, th); q.focus();
     }
+    /** Recompute the rules after cfRules changed and repaint; a change in the columns used as color sources ("from" rules) hides or shows them, so the layout is rebuilt. */
+    private rulesChanged() {
+        const src0 = [...this.cfSrc].join(); this.calcRules();
+        if ([...this.cfSrc].join() !== src0) this.relayout();
+        if (this.view.color) this.refresh(); else { this.paintBody(true); this.paintStatus(); this.paintTotal(); }   // paintTotal: rules marked totals color the total row
+    }
+    /** Up to three distinct colors from a color column (by name), for the swatch of a "from" rule. */
+    private srcColors(name: string): string[] {
+        const k = this.cols.findIndex(x => String(x.name).trim().toLowerCase() === name.trim().toLowerCase()), out: string[] = []; if (k < 0) return out;
+        const vs = this.cols[k].values; for (let i = 0; i < Math.min(vs.length, 5000) && out.length < 3; i++) { const x = fieldColor(vs[i]); if (x && !out.includes(x)) out.push(x); }
+        return out;
+    }
     /** Apply the new color rules at once, then store them in the report (a Service viewer cannot save, so the rules last until the page is refreshed). */
     private setRules(t: string) {
-        this.cfRules = t; this.calcRules(); if (this.view.color) this.refresh(); else { this.paintBody(true); this.paintStatus(); }
+        this.cfRules = t; this.rulesChanged();
         this.rulesSent.add(t); if (this.ls && this.ro) this.lsRules = t;
         this.host.persistProperties({ merge: [{ objectName: "cf", selector: null, properties: { rules: t } }] }); this.roNote(); this.lsWrite();
     }

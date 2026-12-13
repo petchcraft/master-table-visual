@@ -227,5 +227,11 @@
   "Msg_byFill": "fill color",
   "Msg_sortByColor": "Sort {0} on top",
   "Msg_filterByColor": "Filter by {0}",
-  "Visual_toolbar_clearFilters": "Clear all column filters"
+  "Visual_toolbar_clearFilters": "Clear all column filters",
+  "Msg_cfScale": "Color scale by value",
+  "Msg_cfScaleGreen": "White to green",
+  "Msg_cfScaleBlue": "White to blue",
+  "Msg_cfScaleRyg": "Red, yellow, green",
+  "Msg_cfTotals": "Also color the total row",
+  "Msg_cfFrom": "Color from a field"
 }

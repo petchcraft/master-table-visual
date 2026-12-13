@@ -2,6 +2,27 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.91
+
+- Color from a field (like conditional formatting Format style: Field value): a rule `<column>: [text] from <color column>` (Thai `สีจาก`) colors each row with the color written in another column of the same row, e.g. a measure that returns "#D64550" or "Green". Accepts #RGB, #RRGGBB, #RRGGBBAA, CSS color names, rgb() and rgba(); a row whose value is not a color falls through to the next rule. The color column is not shown as a table column while a rule uses it. Conditional colors (column menu) lists every column whose values are all colors as a one-click choice. The total row is not colored by these rules (a color measure has no total value in the table).
+
+## 0.9.20.86 to 0.9.20.90
+- The first line of the diagnostic log (::diag) shows the visual version, so a test on a device can confirm which build the host loaded (the Power BI mobile app kept a cached build for one reopen).
+- Tried a touch long press (.87) and a double tap (.88, .89) to open the Power BI menu in the mobile app. The app keeps a held finger for its own tooltip and does not draw the menu a custom visual asks for, so the code was removed in .90 (touch behaves as before).
+
+## 0.9.20.85
+- Color scale by value in the color rules, like the gradient of the Power BI table: "<column>: scale <low> [<middle>] <high>" (also "gradient" or "ไล่สี", add "text" to color the text). The lowest value takes the first color, the highest the last, rows between in proportion. The column's conditional colors menu offers three ready-made scales for numeric columns. A scaled column does not list its colors for sort or filter by color.
+- Color rules can color the total row, like Apply to: Values and totals of the Power BI table: add "totals" (or "รวม") before the color, or tick "Also color the total row" in the column's conditional colors menu. Without it the total row stays plain, as before. A text-column rule whose search word is exactly "total", "totals" or "รวม" right before the color now reads it as this keyword.
+
+## 0.9.20.84
+- Screen readers read each column header as its name only (the resize tooltip and the menu button's label were read as part of every header), and the sorted column says ascending or descending (aria-sort).
+
+## 0.9.20.83
+- With "Filter the whole page" on, filters typed in the table are no longer remembered in the browser. Power BI does not hand a page filter back when the report is reopened or after Reset to default, so the table stayed filtered while the rest of the page was not. Column order, widths, hidden columns, sorts and color rules are still remembered.
+
+## 0.9.20.82
+- Number formats match the Power BI table in three more cases, checked side by side on the Service: commas at the end of the integer part divide by 1,000 (#,0, shows 714,269; #,0,, shows 714; #,0,.00 shows 714,268.51); commas after the decimal digits are printed (#,0.0,"K" shows 714,268,513.9,K); scientific formats work (0.00E+00 shows 7.14E+08, 0.00E-00 shows 7.14E08).
+
 ## 0.9.20.81
 - Measures with a dynamic format string (a measure format expression or a calculation group item) now show their formatted value, e.g. 10.0% instead of 0.1. The host sends one extra unnamed column after every measure that holds each row's format string; it used to appear as an empty-named column of format text, and clicking a row failed with "Cannot send the filter to the page". The format column is now read as the measure's per-row format and is no longer shown. Totals use the shared row format, else the column format, else the most common row format. Search across the table matches the formatted text.
 

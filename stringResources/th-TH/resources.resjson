@@ -226,5 +226,11 @@
   "Msg_byFill": "สีพื้น",
   "Msg_sortByColor": "เรียง{0}ขึ้นก่อน",
   "Msg_filterByColor": "กรองตาม{0}",
-  "Visual_toolbar_clearFilters": "ล้างตัวกรองหัวคอลัมน์ทั้งหมด"
+  "Visual_toolbar_clearFilters": "ล้างตัวกรองหัวคอลัมน์ทั้งหมด",
+  "Msg_cfScale": "ไล่สีตามค่า",
+  "Msg_cfScaleGreen": "ขาวไปเขียว",
+  "Msg_cfScaleBlue": "ขาวไปน้ำเงิน",
+  "Msg_cfScaleRyg": "แดง เหลือง เขียว",
+  "Msg_cfTotals": "ลงสีแถวรวมด้วย",
+  "Msg_cfFrom": "สีจากคอลัมน์"
 }

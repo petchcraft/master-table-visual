@@ -4,7 +4,7 @@
         "displayName": "Master Table",
         "guid": "masterTable030B3E1A02594CEFB7490A783E7238DE",
         "visualClassName": "Visual",
-        "version": "0.9.20.81",
+        "version": "0.9.20.91",
         "description": "Table visual for large data with Excel-style filters: tick or paste values, type conditions under each column, search, multi-column sort, group, freeze, data bars, color rules with sort and filter by color, and filters sent to the whole page. Works with Import and DirectQuery. No network calls.",
         "supportUrl": "https://petchcraft.github.io/master-table/support.html",
         "gitHubUrl": "https://github.com/petchcraft/master-table-visual"
@@ -25,5 +25,5 @@
         "stringResources/en-US/resources.resjson",
         "stringResources/th-TH/resources.resjson"
     ],
-    "version": "0.9.20.81"
+    "version": "0.9.20.91"
 }

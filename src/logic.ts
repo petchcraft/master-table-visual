@@ -35,6 +35,10 @@ export class Acc { s = 0; c = 0; n = 0; add(x: number) { const t = this.s + x; t
 // ---------------------------------------------------------------- Measure format string parser (mirrors native Power BI formatting rules)
 export interface Fmt {
     prefix: string; suffix: string; minDec: number; maxDec: number; pct: boolean; group: boolean; scale: number;
+    /** Divide by 1,000 this many times (commas at the end of the integer part followed by the decimal point or the end of the section). */
+    div?: number;
+    /** Scientific notation (0.00E+00): plus = always show the exponent sign, minExp = minimum exponent digits. */
+    sci?: { plus: boolean; minExp: number };
     /** Second section of the format string (negative values). Absent: use the first section with a "-" sign. Empty: render empty text (lit is the empty string). */
     neg?: Fmt;
     /** Third section (zero values). Absent: use the first section. Empty: render empty text. */
@@ -95,7 +99,7 @@ function litText(sec: string): string {
 
 /** Parses one section that has digit placeholders into display options. */
 function parseSection(sec: string): Fmt {
-    let prefix = "", suffix = "", pat = "", pct = false, state = 0;
+    let prefix = "", suffix = "", pat = "", pct = false, state = 0, sci: Fmt["sci"];
     for (let i = 0; i < sec.length; i++) {
         const ch = sec[i];
         let lit: string | null = null;
@@ -103,24 +107,40 @@ function parseSection(sec: string): Fmt {
         else if (ch === "\"") { const j = sec.indexOf("\"", i + 1); const end = j < 0 ? sec.length : j; lit = sec.slice(i + 1, end); i = end; }
         else if (ch === "[") { const b = bracket(sec, i); lit = b[0]; i = b[1]; }
         else if (ch === "%") { pct = true; continue; }
+        if (lit === null && state === 1 && (ch === "E" || ch === "e") && (sec[i + 1] === "+" || sec[i + 1] === "-") && sec[i + 2] === "0") {
+            let j = i + 2, n = 0; while (sec[j] === "0") { j++; n++; }
+            sci = { plus: sec[i + 1] === "+", minExp: n }; i = j - 1; state = 2; continue;
+        }
         const isPat = lit === null && /[0#,.]/.test(ch);
         if (isPat && state < 2) { state = 1; pat += ch; continue; }
         if (state === 1) state = 2;
         const text = lit !== null ? lit : ch;
         if (state === 0) prefix += text; else suffix += text;
     }
-    let scale = 0;
-    while (pat.endsWith(",")) { pat = pat.slice(0, -1); scale++; }
+    // Commas (native Power BI table, Service 13/12/2026): at the end of the integer part they divide by 1,000 each when the decimal point or the end of the section follows (#,0,  #,0,.00),
+    // and are dropped without dividing when a literal follows (#,0,"K"); after the decimal digits they are printed as commas (#,0.0,"K" -> 1.5,K).
+    let scale = 0, div = 0;
+    const dot0 = pat.indexOf(".");
+    if (dot0 >= 0) {
+        let ip = pat.slice(0, dot0), fr = pat.slice(dot0 + 1), lit = 0;
+        while (ip.endsWith(",")) { ip = ip.slice(0, -1); div++; }
+        while (fr.endsWith(",")) { fr = fr.slice(0, -1); lit++; }
+        if (lit) suffix = ",".repeat(lit) + suffix;
+        pat = ip + "." + fr; scale = div;
+    } else {
+        while (pat.endsWith(",")) { pat = pat.slice(0, -1); scale++; }
+        if (scale && suffix === "" && !sci) div = scale;
+    }
     const group = pat.indexOf(",") >= 0;
     const dot = pat.indexOf(".");
     let minDec = 0, maxDec = 0;
     if (dot >= 0) { const d = pat.slice(dot + 1).replace(/,/g, ""); minDec = (d.match(/0/g) || []).length; maxDec = d.length; }
-    return { prefix, suffix, minDec, maxDec, pct, group, scale };
+    return { prefix, suffix, minDec, maxDec, pct, group, scale, div, sci };
 }
 
 /**
  * Parses a measure format string into display options: prefix, suffix, decimals, %, thousands separator.
- * scale = number of trailing commas after the digits; it only prevents a duplicate unit abbreviation and does not divide the value, because native does not divide.
+ * scale = number of trailing commas after the integer digits; div (set by parseSection) is how many times the value is divided by 1,000, matching the native table.
  * Sections are separated by ";" as positive;negative;zero (the fourth, text section is unused), matching the native Power BI visual.
  * An empty section renders empty text (lit is ""); a section with no 0 or # is plain text (lit); a first section without a digit placeholder falls back to the defaults.
  */
@@ -155,12 +175,21 @@ function digits(x: number, minDec: number, maxDec: number, group: boolean): stri
     return f.format(x);
 }
 
+/** Scientific text: one integer digit, the section's decimals, then E and the exponent (sign always with E+, only when negative with E-). */
+function sciText(a: number, g: Fmt): string {
+    let e = a > 0 && isFinite(a) ? Math.floor(Math.log10(a)) : 0, m = a === 0 ? 0 : a / Math.pow(10, e);
+    if (m !== 0 && Number(m.toFixed(g.maxDec)) >= 10) { e++; m = a / Math.pow(10, e); }
+    const sc = g.sci as NonNullable<Fmt["sci"]>, ex = String(Math.abs(e)).padStart(sc.minExp, "0");
+    return digits(m, g.minDec, g.maxDec, false) + "E" + (e < 0 ? "-" : sc.plus ? "+" : "") + ex;
+}
+
 /** Full number text using the measure format (positive, negative and zero sections). shape adjusts the decimals of the chosen section (used when abbreviating). */
 export function fmtNum(v: number, f: Fmt, shape?: (g: Fmt) => Fmt): string {
     const p = pickSection(v, f);
     if (p.g.lit !== undefined) return p.g.lit;
     const g = shape ? shape(p.g) : p.g;
-    const s = digits(Math.abs(g.pct ? v * 100 : v), g.minDec, g.maxDec, g.group);
+    if (g.sci) return (p.auto && v !== 0 ? "-" : "") + g.prefix + sciText(Math.abs(g.pct ? v * 100 : v), g) + (g.pct ? "%" : "") + g.suffix;
+    const s = digits(Math.abs(g.pct ? v * 100 : v) / (g.div ? Math.pow(1000, g.div) : 1), g.minDec, g.maxDec, g.group);
     const zero = Number(s.replace(/,/g, "")) === 0;
     return (p.auto && !zero ? "-" : "") + g.prefix + s + (g.pct ? "%" : "") + g.suffix;
 }
@@ -476,12 +505,39 @@ export function colConds(cols: Col[], v: View): { c: number; cond: ColCond }[] {
  *  "text" (or "font") before the color = text color, otherwise fill color; color = #rgb, #rrggbb or a name from COLOR_NAMES; the first matching rule wins.
  *  Why: the fx button cannot be used in table-mapping mode (the host does not send per-row rule results).
  */
-export interface ColorRule { c: number; conds: ColCond[]; color: string; font: boolean; raw?: string[] }   // raw = condition text as typed (used to convert a color filter into a column search box)
+export interface ColorRule { c: number; conds: ColCond[]; color: string; font: boolean; raw?: string[]; scale?: string[]; tot?: boolean; src?: number }   // src = color column: each row takes the color written in that column (like the fx Field value style)   // scale = 2 or 3 colors (low, [middle,] high) colored by value like the fx gradient   // raw = condition text as typed (used to convert a color filter into a column search box)
 const COLOR_NAMES: Record<string, string> = {
     green: "#1AAB40", red: "#D64550", orange: "#E66C37", yellow: "#F2C80F", blue: "#118DFF", gray: "#A0A0A0", grey: "#A0A0A0", purple: "#744EC2",
     "เขียว": "#1AAB40", "แดง": "#D64550", "ส้ม": "#E66C37", "เหลือง": "#F2C80F", "ฟ้า": "#118DFF", "น้ำเงิน": "#118DFF", "เทา": "#A0A0A0", "ม่วง": "#744EC2",
 };
 const FONT_WORDS = new Set(["text", "font", "ตัวอักษร"]);
+/** Word before the color that also colors the total row (like Apply to: Values and totals). */
+const TOT_WORDS = new Set(["totals", "total", "รวม"]);
+/** First word of a color scale rule: "<column>: scale [text] <low> [<middle>] <high>". */
+const SCALE_WORDS = new Set(["scale", "gradient", "ไล่สี"]);
+/** The 148 CSS named colors (a plain word such as "New" is not a color). */
+const CSS_NAMES = new Set("aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen".split(" "));
+/** Word that takes each row's color from another column: "<column>: [text] from <color column>". */
+const FROM_WORDS = new Set(["from", "สีจาก"]);
+/** A value from a color column as a CSS color: #rgb (expanded to #RRGGBB), #rrggbb or #rrggbbaa (upper case), a Thai name from COLOR_NAMES, a CSS color name (lower case), or rgb()/rgba(); anything else = "" (no color). */
+export function fieldColor(v: Prim): string {
+    if (typeof v !== "string") return "";
+    const x = v.trim(); if (!x) return "";
+    if (/^#[0-9a-f]{3}$/i.test(x)) return ("#" + x[1] + x[1] + x[2] + x[2] + x[3] + x[3]).toUpperCase();   // expanded so contrast and theme helpers (6-digit only) can read it
+    if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(x)) return x.toUpperCase();
+    if (COLOR_NAMES[x] && /[^\x00-\x7f]/.test(x)) return COLOR_NAMES[x];
+    if (CSS_NAMES.has(x.toLowerCase())) return x.toLowerCase();
+    if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/i.test(x)) return x.replace(/\s+/g, "");
+    return "";
+}
+/** True when every non-empty value is a color and there is at least one (the column can be offered as a color source). */
+export function looksLikeColors(vs: ArrayLike<Prim>): boolean {
+    let any = false;
+    for (let i = 0; i < vs.length; i++) { const v = vs[i]; if (v === null || v === undefined || v === "") continue; if (!fieldColor(v)) return false; any = true; }
+    return any;
+}
+/** Columns used as color sources by the rules (they are not shown as table columns, like a field used only for formatting). */
+export function colorSources(rules: ReadonlyArray<ColorRule>): number[] { return [...new Set(rules.filter(r => r.src !== undefined).map(r => r.src as number))].sort((a, b) => a - b); }
 function colorOfToken(t: string): string { const x = t.trim(); if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(x)) return x.toUpperCase(); return COLOR_NAMES[x.toLowerCase()] || ""; }
 export function parseColorRules(text: string, cols: ReadonlyArray<{ name: string; values: ArrayLike<Prim>; kind?: ColKind }>): { rules: ColorRule[]; bad: string[] } {
     const rules: ColorRule[] = [], bad: string[] = [];
@@ -490,15 +546,30 @@ export function parseColorRules(text: string, cols: ReadonlyArray<{ name: string
         const ix = part.indexOf(":"); if (ix <= 0) { bad.push(part); continue; }
         const name = part.slice(0, ix).trim().toLowerCase(), c = cols.findIndex(x => String(x.name).trim().toLowerCase() === name);
         const toks = part.slice(ix + 1).replace(/(>=|<=|>|<|=)\s+/g, "$1").trim().split(/\s+/).filter(Boolean);
+        const fi = toks.findIndex(w => FROM_WORDS.has(w.toLowerCase()));
+        if (fi >= 0 && fi <= 2) {   // Color from a field: optional "text" before "from"; "totals" is refused (a color measure gives no value for the total row).
+            const pre = toks.slice(0, fi).map(w => w.toLowerCase()), font = pre.some(w => FONT_WORDS.has(w)), sn = toks.slice(fi + 1).join(" ").toLowerCase();
+            const src = sn ? cols.findIndex(x => String(x.name).trim().toLowerCase() === sn) : -1;
+            if (c < 0 || src < 0 || src === c || pre.some(w => !FONT_WORDS.has(w))) { bad.push(part); continue; }
+            rules.push({ c, conds: [], color: "", font, src }); continue;
+        }
+        if (toks.length && SCALE_WORDS.has(toks[0].toLowerCase())) {   // Color scale: numeric columns only, 2 or 3 known colors.
+            const rest = toks.slice(1), font = rest.length > 0 && FONT_WORDS.has(rest[0].toLowerCase()); if (font) rest.shift();
+            const cs = rest.map(colorOfToken);
+            if (c < 0 || colKindOf(cols[c]) !== "num" || cs.length < 2 || cs.length > 3 || cs.some(x => !x)) { bad.push(part); continue; }
+            rules.push({ c, conds: [], color: cs[cs.length - 1], font, scale: cs }); continue;
+        }
         const color = toks.length ? colorOfToken(toks[toks.length - 1]) : "";
         if (c < 0 || !color) { bad.push(part); continue; }
         toks.pop();
-        const font = toks.length > 0 && FONT_WORDS.has(toks[toks.length - 1].toLowerCase()); if (font) toks.pop();
+        let font = false, tot = false;   // "text" and "totals" right before the color, in either order
+        for (let k = 0; k < 2 && toks.length; k++) { const w = toks[toks.length - 1].toLowerCase(); if (!font && FONT_WORDS.has(w)) { font = true; toks.pop(); } else if (!tot && TOT_WORDS.has(w)) { tot = true; toks.pop(); } }
         const kind = colKindOf(cols[c]); let ok = true; const conds: ColCond[] = [];
         if (kind === "text") { if (toks.length) { const q = parseColSearch(toks.join(" "), "text"); if (q) conds.push(q); } }
         else for (const t of toks) { const q = parseColSearch(t, kind); if (!q || q.kind !== kind) { ok = false; break; } conds.push(q); }
         if (!ok) { bad.push(part); continue; }
-        rules.push({ c, conds, color, font, raw: kind === "text" ? (toks.length ? [toks.join(" ")] : []) : toks.slice() });
+        const rule: ColorRule = { c, conds, color, font, raw: kind === "text" ? (toks.length ? [toks.join(" ")] : []) : toks.slice() }; if (tot) rule.tot = true;
+        rules.push(rule);
     }
     return { rules, bad };
 }
@@ -510,18 +581,47 @@ export function condHit(cond: ColCond, v: Prim): boolean {
     if (!(v instanceof Date) || isNaN(v.getTime())) return false; x = v.getTime();
     return !(cond.lo !== null && x < cond.lo) && !(cond.hi !== null && x >= cond.hi);
 }
-/** Per-row colors of every column that has rules (indexed by column); a column without rules is undefined, so no arrays are allocated for it. */
-export function ruleColors(rules: ReadonlyArray<ColorRule>, cols: ReadonlyArray<{ values: ArrayLike<Prim> }>, n: number): Array<{ bg: string[]; fg: string[] } | undefined> {
-    const out: Array<{ bg: string[]; fg: string[] } | undefined> = new Array(cols.length);
+/** Color of x on a scale: linear in RGB between the low and high colors (with a middle color at the midpoint of the range); every value equal = the high color. */
+function scaleColor(cs: ReadonlyArray<string>, lo: number, hi: number, x: number): string {
+    let t = hi > lo ? (x - lo) / (hi - lo) : 1; t = Math.max(0, Math.min(1, t));
+    let a = cs[0], b = cs[cs.length - 1];
+    if (cs.length === 3) { if (t <= 0.5) { b = cs[1]; t = t * 2; } else { a = cs[1]; t = (t - 0.5) * 2; } }
+    const ch = (h: string, k: number) => parseInt(h.slice(1 + k * 2, 3 + k * 2), 16);
+    const v = [0, 1, 2].map(k => Math.round(ch(a, k) + (ch(b, k) - ch(a, k)) * t).toString(16).padStart(2, "0"));
+    return ("#" + v.join("")).toUpperCase();
+}
+/** Fill and text color of a total cell of column c: the first matching rule marked "totals" (a color scale never applies to a total). */
+export function totalColor(rules: ReadonlyArray<ColorRule>, c: number, v: Prim): { bg: string; fg: string } {
+    const out = { bg: "", fg: "" }; if (v === null || v === undefined) return out;
+    for (const r of rules) {
+        if (r.c !== c || !r.tot || r.scale || r.src !== undefined || (r.font ? out.fg : out.bg)) continue;
+        if (r.conds.every(q => condHit(q, v))) { if (r.font) out.fg = r.color; else out.bg = r.color; }
+    }
+    return out;
+}
+/** Range [lo, hi] of the numeric values of a column (null when it has none). */
+function numRange(vs: ArrayLike<Prim>, n: number): [number, number] | null {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < n; i++) { const v = vs[i]; if (typeof v === "number" && !isNaN(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+    return lo <= hi ? [lo, hi] : null;
+}
+/** Per-row colors of every column that has rules (indexed by column); a column without rules is undefined, so no arrays are allocated for it.
+ *  gbg / gfg: the fill / text color of that column comes from a color scale (too many colors to list for sort or filter by color). */
+export function ruleColors(rules: ReadonlyArray<ColorRule>, cols: ReadonlyArray<{ values: ArrayLike<Prim> }>, n: number): Array<{ bg: string[]; fg: string[]; gbg?: boolean; gfg?: boolean } | undefined> {
+    const out: Array<{ bg: string[]; fg: string[]; gbg?: boolean; gfg?: boolean } | undefined> = new Array(cols.length);
     for (let c = 0; c < cols.length; c++) {
         const rs = rules.filter(r => r.c === c); if (!rs.length) continue;
         const bgR = rs.filter(r => !r.font), fgR = rs.filter(r => r.font), vs = cols[c].values, bg = new Array<string>(n).fill(""), fg = new Array<string>(n).fill("");
+        const rng = rs.some(r => r.scale) ? numRange(vs, n) : null;
+        const hit = (r: ColorRule, v: Prim, i: number): string => r.src !== undefined ? fieldColor(cols[r.src].values[i]) : r.scale ? (rng && typeof v === "number" && !isNaN(v) ? scaleColor(r.scale, rng[0], rng[1], v) : "") : r.conds.every(q => condHit(q, v)) ? r.color : "";
         for (let i = 0; i < n; i++) {
             const v = vs[i];
-            for (const r of bgR) if (r.conds.every(q => condHit(q, v))) { bg[i] = r.color; break; }
-            for (const r of fgR) if (r.conds.every(q => condHit(q, v))) { fg[i] = r.color; break; }
+            for (const r of bgR) { const x = hit(r, v, i); if (x) { bg[i] = x; break; } }
+            for (const r of fgR) { const x = hit(r, v, i); if (x) { fg[i] = x; break; } }
         }
-        out[c] = { bg, fg };
+        const o: { bg: string[]; fg: string[]; gbg?: boolean; gfg?: boolean } = { bg, fg };
+        if (bgR.some(r => r.scale)) o.gbg = true; if (fgR.some(r => r.scale)) o.gfg = true;
+        out[c] = o;
     }
     return out;
 }
@@ -1007,6 +1107,18 @@ export function saveView(colKeys: string[], v: View, groups: number[], freeze: n
     if (order && order.length) s.o = [...order];   // column order set by dragging (kept in full, even if a column is temporarily removed)
     return JSON.stringify(s);
 }
+/** State json whose filtering parts (value filters, search, column search boxes, color filter) are taken from another state json (from; empty = none). Used when a table sends its filters to the whole page: Power BI does not hand a page filter back on reopen or after Reset to default, so filters remembered in the browser would leave the table filtered while the page is not. */
+export function withFiltersOf(json: string, from: string): string {
+    let s: Saved, f: Partial<Saved> = {};
+    try { s = JSON.parse(json); } catch (e) { return json; }
+    if (!s || s.v !== 1) return json;
+    if (from) { try { f = JSON.parse(from) || {}; } catch (e) { f = {}; } }
+    s.filters = Array.isArray(f.filters) ? f.filters : []; s.search = typeof f.search === "string" ? f.search : "";
+    if (f.cs) s.cs = f.cs; else delete s.cs;
+    const cf = f.cl && f.cl.f, cs = s.cl && s.cl.s;
+    if (cf || cs) { s.cl = {}; if (cf) s.cl.f = cf; if (cs) s.cl.s = cs; } else delete s.cl;
+    return JSON.stringify(s);
+}
 export function loadView(json: string, colKeys: string[]): { view: View; groups: number[]; freeze: number; widths: Map<string, number>; hidden: Set<string>; order: string[] } | null {
     let s: Saved; try { s = JSON.parse(json); } catch (e) { return null; }
     if (!s || s.v !== 1) return null;
@@ -1172,10 +1284,11 @@ export function hostSortsOf(columns: ReadonlyArray<{ queryName?: string; sort?: 
 
 // ---------------------------------------------------------------- Click-based color rule helpers: build and edit the Color rules text exactly as a user would type it
 /** One rule as text "<column>: <condition> [text] <color>"; returns "" when the condition contains ";" or a newline, or the column name contains ":" (it could not be read back). */
-export function ruleText(colName: string, cond: string, color: string, font: boolean): string {
-    const c = String(cond ?? "").trim(), n = String(colName ?? "").trim();
+export function ruleText(colName: string, cond: string, color: string, font: boolean, tot = false, src = ""): string {
+    const c = String(cond ?? "").trim(), n = String(colName ?? "").trim(), sn = String(src ?? "").trim();
+    if (sn) return !n || n.includes(":") || /[;\n\r]/.test(n + sn) || sn.includes(":") ? "" : `${n}: ${font ? "text " : ""}from ${sn}`;   // color from a field: no condition, no totals
     if (!n || n.includes(":") || /[;\n\r]/.test(c) || /[;\n\r]/.test(n) || !color) return "";
-    return `${n}: ${c ? c + " " : ""}${font ? "text " : ""}${color}`;
+    return `${n}: ${c ? c + " " : ""}${font ? "text " : ""}${tot ? "totals " : ""}${color}`;
 }
 const ruleParts = (text: string): string[] => String(text ?? "").split(/[;\n]/).map(x => x.trim()).filter(Boolean);
 /** Appends a rule separated by "; ", trimming whitespace and stray separators in the existing text. */
@@ -1183,12 +1296,16 @@ export function addRule(text: string, rule: string): string { return [...rulePar
 /** Removes rule number i (counting non-empty rules only, same order as rulesOfCol); an index that does not exist returns the original text. */
 export function removeRule(text: string, i: number): string { const p = ruleParts(text); if (i < 0 || i >= p.length) return text; p.splice(i, 1); return p.join("; "); }
 /** Rules of this column (name is case-insensitive) with their index in the whole text, color, and whether it is a font color. */
-export function rulesOfCol(text: string, colName: string): Array<{ i: number; text: string; color: string; font: boolean }> {
-    const want = String(colName ?? "").trim().toLowerCase(), out: Array<{ i: number; text: string; color: string; font: boolean }> = [];
+export function rulesOfCol(text: string, colName: string): Array<{ i: number; text: string; color: string; font: boolean; scale?: string[]; tot?: boolean; src?: string }> {
+    const want = String(colName ?? "").trim().toLowerCase(), out: Array<{ i: number; text: string; color: string; font: boolean; scale?: string[]; tot?: boolean; src?: string }> = [];
     ruleParts(text).forEach((p, i) => {
         const ix = p.indexOf(":"); if (ix <= 0 || p.slice(0, ix).trim().toLowerCase() !== want) return;
         const toks = p.slice(ix + 1).trim().split(/\s+/).filter(Boolean), color = toks.length ? colorOfToken(toks[toks.length - 1]) : "";
-        out.push({ i, text: p.slice(ix + 1).trim(), color, font: toks.length > 1 && FONT_WORDS.has(toks[toks.length - 2].toLowerCase()) });
+        const fi = toks.findIndex(w => FROM_WORDS.has(w.toLowerCase()));
+        if (fi >= 0 && fi <= 2) { out.push({ i, text: p.slice(ix + 1).trim(), color: "", font: toks.slice(0, fi).some(w => FONT_WORDS.has(w.toLowerCase())), src: toks.slice(fi + 1).join(" ") }); return; }
+        if (toks.length && SCALE_WORDS.has(toks[0].toLowerCase())) { const rest = toks.slice(1), font = rest.length > 0 && FONT_WORDS.has(rest[0].toLowerCase()); out.push({ i, text: p.slice(ix + 1).trim(), color, font, scale: rest.slice(font ? 1 : 0).map(colorOfToken) }); return; }
+        const tail = toks.slice(Math.max(0, toks.length - 3), toks.length - 1).map(w => w.toLowerCase());   // up to two words before the color
+        out.push({ i, text: p.slice(ix + 1).trim(), color, font: tail.some(w => FONT_WORDS.has(w)), tot: tail.some(w => TOT_WORDS.has(w)) });
     });
     return out;
 }
