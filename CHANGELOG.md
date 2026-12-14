@@ -2,6 +2,10 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.100
+
+- Before Power BI sends the first data, the table area says "Waiting for data from the model" instead of staying empty. On a 50-million-row model the first data took 20 seconds.
+
 ## 0.9.20.99
 
 - Screen readers read the row reached with the arrow keys ("Order ID SO-10002, Order Date 02 Jan 2024, ..."), and a group header by its label. Narrator on Power BI Desktop used to say only "row".

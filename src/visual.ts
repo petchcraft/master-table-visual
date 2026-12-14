@@ -23,7 +23,7 @@ import ISelectionManager = powerbi.extensibility.ISelectionManager;
 import ISelectionId = powerbi.visuals.ISelectionId;
 import IVisualHost = powerbi.extensibility.visual.IVisualHost;
 /** Visual version, written in the first diagnostic line (kept equal to pbiviz.json by tests/version.test.mjs). */
-const MT_VER = "0.9.20.99";
+const MT_VER = "0.9.20.100";
 
 const MAX_BODY_PX = 15000000, RENDER_WATCHDOG_MS = 15000, PREBUILD_MIN_ROWS = 20000, PREBUILD_MAX_BYTES = 200 * 1024 * 1024, BUF = 12, SEARCH_MS = 200, SEARCH_DEBOUNCE_MIN = 3000, CSV_MAX_CHARS = 30 * 1048576;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {
@@ -145,6 +145,8 @@ export class Visual implements IVisual {
         this.lsStart();
         this.dlog(`I start v=${MT_VER} epoch=${this.dt0} nav=${Math.round(performance.timeOrigin)}`);   // Page-open time is split into visual code load and waiting for data.
         this.wrap = el("div", "wrap"); this.root.appendChild(this.wrap);
+        // Until the first update the host is still running the visual's query (20 s on a 50-million-row model): say so instead of an empty area. The first update replaces it.
+        this.wrap.append(el("div", "empty land", T("Msg_waitModel", "Waiting for data from the model")));
         this.wrap.addEventListener("scroll", () => { this.hideTip(); if (this.cw.on && this.colWinMoved()) this.repaintCols(); else this.paintBody(false); if (this.lazySet && performance.now() - this.lazyAt > 300 && this.wrap.scrollTop + this.wrap.clientHeight * 3 >= this.wrap.scrollHeight) this.loadMore(); });
         // Tooltip: shows the hovered row (position taken from the tr id set by paintKey); hidden when the pointer leaves the visual, on press, or on typing.
         this.wrap.addEventListener("mousemove", (e) => { const tr = (e.target as HTMLElement).closest("tr.r, tr.grp") as HTMLElement | null; if (tr && tr.id) this.showTip(Number(tr.id.slice(4)), e); else this.hideTip(); });
