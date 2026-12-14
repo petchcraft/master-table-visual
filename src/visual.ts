@@ -5,7 +5,7 @@
 // All cell text is set with textContent (never parsed as HTML). Pure logic lives in logic.ts, which has unit tests.
 import powerbi from "powerbi-visuals-api";
 import "./../style/visual.less";
-import { cellFormat, totalFormat, Acc, withFiltersOf, totalColor, colorSources, looksLikeColors, fieldColor, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
+import { setDateLocale, cellFormat, totalFormat, Acc, withFiltersOf, totalColor, colorSources, looksLikeColors, fieldColor, capReached, cmp, key as vkey, readableOn, ensureContrast, themeFill, GroupFold, Col, View, Distinct, Item, ColDesc, colKindOf, fmt, asDate, saveView, loadView, toCsvCapped, aggOf, visibleRows, groupItems, parseList, matchList, rollUp, foldText, widthSamples, SearchIndex, sameColDescs, barRange, barOf, COL_W_MIN, COL_W_MAX, SavedViewItem, parseViews, addView, viewsFull, VIEWS_MAX, dropView, NOT_KEY, remapCase, applyOrder, moveKey, orderOfState, hostSortsOf, parseColorRules, colorTally, colorAsCond, ColorRule, ColorPick, ruleColors, LBL, menuTop , ruleText, addRule, removeRule, rulesOfCol, SWATCHES } from "./logic";
 import { runRenderingUntilComplete, reasonOf } from "./kit/host/rendering";
 import { FormattingSettingsService } from "powerbi-visuals-utils-formattingmodel";
 import { initLocalization, T } from "./kit/i18n/i18n";
@@ -23,7 +23,7 @@ import ISelectionManager = powerbi.extensibility.ISelectionManager;
 import ISelectionId = powerbi.visuals.ISelectionId;
 import IVisualHost = powerbi.extensibility.visual.IVisualHost;
 /** Visual version, written in the first diagnostic line (kept equal to pbiviz.json by tests/version.test.mjs). */
-const MT_VER = "0.9.20.95";
+const MT_VER = "0.9.20.99";
 
 const MAX_BODY_PX = 15000000, RENDER_WATCHDOG_MS = 15000, PREBUILD_MIN_ROWS = 20000, PREBUILD_MAX_BYTES = 200 * 1024 * 1024, BUF = 12, SEARCH_MS = 200, SEARCH_DEBOUNCE_MIN = 3000, CSV_MAX_CHARS = 30 * 1048576;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {
@@ -107,6 +107,7 @@ export class Visual implements IVisual {
     constructor(o: VisualConstructorOptions) {
         this.host = o.host; this.fss = new FormattingSettingsService((initLocalization(this.host as never) || undefined) as never); this.sel = this.host.createSelectionManager(); this.root = o.element; this.root.classList.add("mt");
         LBL.blank = T("Msg_blankLabel", "(Blank)"); LBL.yes = T("Msg_true", "True"); LBL.no = T("Msg_false", "False");   // Blank and boolean labels follow the Power BI language.
+        setDateLocale((this.host as unknown as { locale?: string }).locale);
         // The selection sent by the host (bookmark, click on another visual) is the source of truth for drawing, not our own variable.
         this.root.addEventListener("contextmenu", (e) => { e.preventDefault(); this.sel.showContextMenu({} as ISelectionId, { x: e.clientX, y: e.clientY }); });
         this.root.addEventListener("keydown", (e) => { if (e.key === "Escape" && !(e.target as HTMLElement).closest("input,textarea")) this.clearSel(); });
@@ -1129,10 +1130,33 @@ export class Visual implements IVisual {
             const id = "mt-r" + r, ai = String(r + 2), sl = tr.classList.contains("sel") ? "true" : "false";   // Write only what differs so rows that stay are not touched on every scroll step.
             if (tr.id !== id) tr.id = id; if (tr.getAttribute("role") !== "row") tr.setAttribute("role", "row");
             if (tr.getAttribute("aria-rowindex") !== ai) tr.setAttribute("aria-rowindex", ai); if (tr.getAttribute("aria-selected") !== sl) tr.setAttribute("aria-selected", sl);
-            const k = r === this.kr; tr.classList.toggle("kf", k); if (k) on = tr; r++;
+            const k = r === this.kr; tr.classList.toggle("kf", k); if (k) on = tr; else if (tr.hasAttribute("aria-label")) tr.removeAttribute("aria-label"); r++;
         });
         this.wrap.setAttribute("aria-rowcount", String(this.items.length + 1));
-        if (on) this.wrap.setAttribute("aria-activedescendant", (on as HTMLTableRowElement).id); else this.wrap.removeAttribute("aria-activedescendant");
+        if (on) {
+            // Narrator on Desktop read a row moved to with the arrow keys as just "row": the row aria-activedescendant points to needs its own name.
+            const o = on as HTMLTableRowElement, lab = this.rowName(this.kr, o); if (o.getAttribute("aria-label") !== lab) o.setAttribute("aria-label", lab);
+            this.wrap.setAttribute("aria-activedescendant", o.id);
+        } else this.wrap.removeAttribute("aria-activedescendant");
+    }
+
+    /** Accessible name of item r: "Header value, Header value, ..." over the columns on screen, or the group header text. */
+    private rowName(r: number, tr: HTMLTableRowElement): string {
+        const it = this.items[r];
+        if (!it) return (tr.textContent || "").trim();
+        if (it.g) {   // same parts as the group tooltip: "Region: East, Rows 120, Amount 1,234.00"
+            const g = [this.cols[this.groups[it.level]].name + ": " + it.label, T("Msg_tipRows", "Rows") + " " + n0(it.count)];
+            let k = 0; this.cols.forEach(c => { if (!c.isMeasure) return; const s = it.sums[k++]; if (s !== null && s !== undefined) g.push(c.name + " " + fmt(s, totalFormat(c))); });
+            return g.join(", ");
+        }
+        const i = (it as { g: false; i: number }).i, parts: string[] = [];
+        for (const d of this.drawnCols()) {
+            if (Array.isArray(d)) continue;
+            const c = this.cols[d]; if (this.hidden.has(this.colKeys[d]) || this.cfSrc.has(d)) continue;
+            const v = this.hl && c.isMeasure && this.hlRow![i] ? this.hl[d - this.nCat][i] : c.values[i];
+            parts.push(c.name + " " + fmt(v, cellFormat(c, i)));
+        }
+        return parts.join(", ");
     }
 
     /** Scroll so the focused row is on screen (minus the sticky header), then redraw. */

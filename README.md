@@ -34,6 +34,7 @@ Privacy: https://petchcraft.github.io/master-table/privacy.html
 - **Export to PDF or PowerPoint, and email subscriptions.** Power BI draws custom visuals in these outputs only when they are certified. Until Master Table is certified it appears there as an empty or error box.
 - **Totals from visual calculations.** A visual calculation in Values whose name has a total word (Total, All, รวม) is used as the total row only when every loaded row has the same value. With a single row loaded, an ordinary measure named like that can be taken as a total until more rows load.
 - **The same measure in Values and in Totals.** Power BI sends it once, so it is shown as a value column and its Total cell shows – . Put a separate total measure in Totals, for example `CALCULATE([Amount], ALLSELECTED('Table'))`.
+- **Month and weekday names in Power BI Desktop.** Custom date formats such as "dd mmm yyyy" use the Power BI display language for names. Desktop's native table uses the Windows regional format instead, so with an English Desktop on Thai Windows the native table shows 03 ม.ค. 2024 and the visual shows 03 Jan 2024. In the Power BI service both follow the same language. Named formats (Short Date, Long Date) show dd/mm/yyyy.
 - **While a slow DirectQuery query runs.** Power BI Desktop sends the visual no field list until the first rows arrive, so the table can show its start page ("Drag columns into Rows") for that time even though fields are bound. When the field list does arrive first, the table says it is waiting for data from the model.
 
 ## Build

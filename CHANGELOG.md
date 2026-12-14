@@ -2,6 +2,22 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 0.9.20.99
+
+- Screen readers read the row reached with the arrow keys ("Order ID SO-10002, Order Date 02 Jan 2024, ..."), and a group header by its label. Narrator on Power BI Desktop used to say only "row".
+
+## 0.9.20.98
+
+- A date format with a single day letter ("dddd, d mmmm yyyy") showed %3 instead of 3 in Power BI Desktop; the % that .NET puts before a lone letter is no longer printed.
+
+## 0.9.20.97
+
+- Month and weekday names in date formats follow the Power BI language, as the native table does (Thai: "dd mmm yyyy" shows 03 ม.ค. 2024).
+
+## 0.9.20.96
+
+- Dates and times follow a custom format string from the model, as the native table shows them: "dd mmm yyyy" shows 03 Jan 2024, "mmmm yyyy" shows January 2024, "hh:nn:ss AM/PM" shows 02:05:09 PM (they always showed dd/mm/yyyy). Named formats such as Short Date and Long Date, which depend on the report language, still show dd/mm/yyyy.
+
 ## 0.9.20.95
 
 - A percent sign in a measure format is printed where the format string puts it, as the native table does: "0.00 %" shows 90.00 % and "% 0.00" shows % 90.00 (they used to show 90.00% followed by a space, and a space followed by 90.00%).

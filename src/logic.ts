@@ -250,9 +250,81 @@ export function totalFormat(c: Pick<Col, "format" | "formats">): string | undefi
     return best;
 }
 
+/** Custom date and time formats as the native table shows them (Service, en-US): dd mmm yyyy -> 03 Jan 2024, hh:nn:ss AM/PM -> 02:05:09 PM, yyyy-MM-dd -> 2024-01-03.
+ *  m and mm are minutes right after an hour or before seconds, otherwise the month; M is always the month. Hours use a 12-hour clock only when AM/PM (or A/P, tt) is present.
+ *  Named formats (Short Date, Long Date, General Date) follow the report locale and are not replicated: null is returned and the default text is used. */
+type DTok = { k: "lit"; t: string } | { k: "y" | "M" | "d" | "h" | "n" | "s"; n: number } | { k: "ap"; t: string };
+const DT_CACHE = new Map<string, DTok[] | null>();
+const MON_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAY_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+let MON = MON_EN, MON3 = MON_EN.map(x => x.slice(0, 3)), DAY = DAY_EN, DAY3 = DAY_EN.map(x => x.slice(0, 3));
+/** Month and weekday names follow the Power BI language, as the native table does (Desktop in Thai shows dd mmm yyyy as 03 ม.ค. 2024). English names are kept when the language is English or unknown. */
+export function setDateLocale(loc: string | undefined): void {
+    MON = MON_EN; MON3 = MON_EN.map(x => x.slice(0, 3)); DAY = DAY_EN; DAY3 = DAY_EN.map(x => x.slice(0, 3));
+    if (!loc || /^en\b/i.test(loc)) return;
+    try {
+        const f = (o: Intl.DateTimeFormatOptions) => { const d = new Intl.DateTimeFormat(loc, Object.assign({ timeZone: "UTC" }, o)); return (t: number) => d.format(t); };
+        const ml = f({ month: "long" }), ms = f({ month: "short" }), wl = f({ weekday: "long" }), ws = f({ weekday: "short" });
+        const mon = Array.from({ length: 12 }, (_, m) => Date.UTC(2024, m, 15)), day = Array.from({ length: 7 }, (_, w) => Date.UTC(2024, 0, 7 + w));   // 07/01/2024 is a Sunday
+        MON = mon.map(ml); MON3 = mon.map(ms); DAY = day.map(wl); DAY3 = day.map(ws);
+    } catch { /* keep English */ }
+    DT_CACHE.clear();
+}
+function dateToks(f: string): DTok[] | null {
+    const hit = DT_CACHE.get(f); if (hit !== undefined) return hit;
+    let out: DTok[] | null = [];
+    if (/^\s*(general|long|medium|short)\s+(date|time)\s*$/i.test(f)) out = null;
+    for (let i = 0; out && i < f.length;) {
+        const ch = f[i], lo = ch.toLowerCase();
+        if (ch === "%" && /[A-Za-z]/.test(f[i + 1] ?? "")) { i++; continue; }   // .NET marks a lone specifier with % ("dddd, %d MMMM yyyy"): the % itself is not printed
+        if (ch === "\\") { out.push({ k: "lit", t: f[i + 1] ?? "" }); i += 2; continue; }
+        if (ch === "\"") { const j = f.indexOf("\"", i + 1), e = j < 0 ? f.length : j; out.push({ k: "lit", t: f.slice(i + 1, e) }); i = e + 1; continue; }
+        const ap = /^(AM\/PM|am\/pm|A\/P|a\/p|tt)/.exec(f.slice(i)); if (ap) { out.push({ k: "ap", t: ap[1] }); i += ap[1].length; continue; }
+        if (ch === "0" || ch === "#") { out = null; break; }   // a number format on a date value: keep the default text
+        if ("ydhns".includes(lo) || ch === "m" || ch === "M") {
+            let j = i; while (f[j] === ch || (lo !== "m" && f[j]?.toLowerCase() === lo)) j++;
+            const n = j - i, k = ch === "M" ? "M" : lo === "m" ? "m" : lo === "y" ? "y" : lo === "d" ? "d" : lo === "h" ? "h" : lo === "n" ? "n" : "s";
+            out.push(k === "m" ? { k: "M", n: -n } : { k: k as "y" | "d" | "h" | "n" | "s", n }); i = j; continue;
+        }
+        if (/[A-Za-z]/.test(ch)) { out = null; break; }   // a letter that is not a date token (General, G, T ...): not a custom date format, keep the default text
+        out.push({ k: "lit", t: ch }); i++;
+    }
+    if (out && /^\s*[A-Za-z]\s*$/.test(f)) out = null;   // one letter alone is a standard format name (d, D, g, G), not a pattern
+    if (out) {
+        const real = out.filter(t => t.k !== "lit");
+        if (!real.length) out = null;
+        else for (let x = 0; x < real.length; x++) {   // lowercase m (n < 0): minutes after an hour or before seconds when it is one or two letters long
+            const t = real[x] as { k: string; n: number }; if (t.k !== "M" || t.n >= 0) continue;
+            const n = -t.n, prev = real[x - 1] as { k: string } | undefined, next = real[x + 1] as { k: string } | undefined;
+            if (n <= 2 && (prev?.k === "h" || next?.k === "s")) { t.k = "n"; t.n = n; } else t.n = n;
+        }
+    }
+    if (DT_CACHE.size > 200) DT_CACHE.clear();
+    DT_CACHE.set(f, out); return out;
+}
+function dateText(v: Date, f: string): string | null {
+    if (isNaN(v.getTime())) return "";
+    const toks = dateToks(f); if (!toks) return null;
+    const ampm = toks.some(t => t.k === "ap"), H = v.getHours();
+    let s = "";
+    for (const t of toks) {
+        if (t.k === "lit") { s += t.t; continue; }
+        if (t.k === "ap") { const pm = H >= 12, u = t.t[0] === "A" || t.t === "tt"; s += t.t.length === 3 ? (pm ? "P" : "A") : (u ? (pm ? "PM" : "AM") : (pm ? "pm" : "am")); continue; }
+        const n = t.n;
+        if (t.k === "y") s += n <= 2 ? pad(v.getFullYear() % 100) : String(v.getFullYear());
+        else if (t.k === "M") { const m = v.getMonth(); s += n >= 4 ? MON[m] : n === 3 ? MON3[m] : n === 2 ? pad(m + 1) : String(m + 1); }
+        else if (t.k === "d") { const d = v.getDate(), w = v.getDay(); s += n >= 4 ? DAY[w] : n === 3 ? DAY3[w] : n === 2 ? pad(d) : String(d); }
+        else if (t.k === "h") { const h = ampm ? (H % 12 || 12) : H; s += n >= 2 ? pad(h) : String(h); }
+        else if (t.k === "n") s += n >= 2 ? pad(v.getMinutes()) : String(v.getMinutes());
+        else s += n >= 2 ? pad(v.getSeconds()) : String(v.getSeconds());
+    }
+    return s;
+}
+
 export function fmt(v: Prim, format?: string): string {
     if (v === null || v === undefined) return "";
     if (typeof v === "number" && isNaN(v)) return "NaN";   // defensive in case the host changes: Desktop currently sends NaN and Infinity of a measure as null. Microsoft's table shows NaN/Infinity, but this visual can only show empty
+    if (v instanceof Date && format) { const dt = dateText(v, format); if (dt !== null) return dt; }
     if (v instanceof Date) { if (isNaN(v.getTime())) return ""; const t = tod(v); return `${pad(v.getDate())}/${pad(v.getMonth() + 1)}/${v.getFullYear()}` + (t ? ` ${pad(v.getHours())}:${pad(v.getMinutes())}` + (v.getSeconds() ? `:${pad(v.getSeconds())}` : "") : ""); }   // with a time part, show the time too (rows on different times must be distinguishable)
     if (typeof v === "number") return fmtNum(v, fmtOf(format));   // picks the positive;negative;zero section by the sign of the raw value, plus prefix and suffix (native behavior)
     if (typeof v === "boolean") return v ? LBL.yes : LBL.no;
