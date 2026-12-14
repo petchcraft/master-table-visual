@@ -23,7 +23,7 @@ import ISelectionManager = powerbi.extensibility.ISelectionManager;
 import ISelectionId = powerbi.visuals.ISelectionId;
 import IVisualHost = powerbi.extensibility.visual.IVisualHost;
 /** Visual version, written in the first diagnostic line (kept equal to pbiviz.json by tests/version.test.mjs). */
-const MT_VER = "0.9.20.100";
+const MT_VER = "1.0.0.0";
 
 const MAX_BODY_PX = 15000000, RENDER_WATCHDOG_MS = 15000, PREBUILD_MIN_ROWS = 20000, PREBUILD_MAX_BYTES = 200 * 1024 * 1024, BUF = 12, SEARCH_MS = 200, SEARCH_DEBOUNCE_MIN = 3000, CSV_MAX_CHARS = 30 * 1048576;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = "", txt?: string): HTMLElementTagNameMap[K] => {

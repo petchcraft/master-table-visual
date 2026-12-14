@@ -2,6 +2,10 @@
 
 Notable changes to the Master Table visual, newest first.
 
+## 1.0.0.0
+
+- First Microsoft Marketplace release. Partner Center does not accept a version that starts with 0, so the version moves to 1.0.0.0. The code is the same as 0.9.20.100.
+
 ## 0.9.20.100
 
 - Before Power BI sends the first data, the table area says "Waiting for data from the model" instead of staying empty. On a 50-million-row model the first data took 20 seconds.
